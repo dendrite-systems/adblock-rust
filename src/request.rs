@@ -101,6 +101,7 @@ pub struct Request {
     pub is_third_party: bool,
     pub url: String,
     pub hostname: String,
+    pub hostname_hashes: Option<Vec<utils::Hash>>,
     pub source_hostname_hashes: Option<Vec<utils::Hash>>,
 
     pub(crate) url_lower_cased: String,
@@ -115,12 +116,6 @@ impl Request {
         } else {
             &self.url_lower_cased
         }
-    }
-
-    pub(crate) fn get_source_hostname_hashes_for_match(
-        &self,
-    ) -> impl Iterator<Item = &utils::Hash> {
-        self.source_hostname_hashes.as_ref().into_iter().flatten()
     }
 
     pub fn get_tokens_for_match(&self) -> impl Iterator<Item = &utils::Hash> {
@@ -167,6 +162,7 @@ impl Request {
             }
         }
 
+        let hostname_hashes = hostname_hashes_from_labels(hostname, "");
         let source_hostname_hashes = hostname_hashes_from_labels(source_hostname, source_domain);
 
         let url_lower_cased = url.to_ascii_lowercase();
@@ -178,6 +174,7 @@ impl Request {
             url_lower_cased: url_lower_cased.to_owned(),
             hostname: hostname.to_owned(),
             request_tokens: calculate_tokens(&url_lower_cased),
+            hostname_hashes,
             source_hostname_hashes,
             is_third_party: third_party,
             is_http,

@@ -132,6 +132,7 @@ impl Request {
         url: &str,
         schema: &str,
         hostname: &str,
+        domain: &str,
         source_hostname: &str,
         source_domain: &str,
         third_party: bool,
@@ -162,7 +163,7 @@ impl Request {
             }
         }
 
-        let hostname_hashes = hostname_hashes_from_labels(hostname, "");
+        let hostname_hashes = hostname_hashes_from_labels(hostname, domain);
         let source_hostname_hashes = hostname_hashes_from_labels(source_hostname, source_domain);
 
         let url_lower_cased = url.to_ascii_lowercase();
@@ -209,6 +210,7 @@ impl Request {
             &parsed_url.url,
             parsed_url.schema(),
             parsed_url.hostname(),
+            parsed_url.domain(),
             source_hostname,
             source_domain,
             third_party,
@@ -219,8 +221,9 @@ impl Request {
 
     /// If you're building a [`Request`] in a context that already has access to parsed
     /// representations of the input URLs, you can use this constructor to avoid parsing them
-    /// again. Take care to pass data correctly. The domain resolver is still asked for the source
-    /// hostname's registrable domain, to match entity domains (`domain=google.*`).
+    /// again. Take care to pass data correctly. The domain resolver is still asked for the
+    /// registrable domains of both hostnames, to match entity domains (`domain=google.*`,
+    /// `to=google.*`).
     pub fn preparsed(
         url: &str,
         hostname: &str,
@@ -231,11 +234,11 @@ impl Request {
     ) -> Request {
         let splitter = memchr::memchr(b':', url.as_bytes()).unwrap_or(0);
         let schema: &str = &url[..splitter];
-        let source_domain = if source_hostname.is_empty() {
-            ""
+        let source_domain = resolve_domain(source_hostname);
+        let domain = if hostname == source_hostname {
+            source_domain
         } else {
-            let (start, end) = url_parser::get_host_domain(source_hostname);
-            source_hostname.get(start..end).unwrap_or_default()
+            resolve_domain(hostname)
         };
 
         Request::from_detailed_parameters(
@@ -243,6 +246,7 @@ impl Request {
             url,
             schema,
             hostname,
+            domain,
             source_hostname,
             source_domain,
             third_party,
@@ -252,8 +256,17 @@ impl Request {
     }
 }
 
+/// The registrable domain of `hostname`, from the domain resolver.
+fn resolve_domain(hostname: &str) -> &str {
+    if hostname.is_empty() {
+        return "";
+    }
+    let (start, end) = url_parser::get_host_domain(hostname);
+    hostname.get(start..end).unwrap_or_default()
+}
+
 /// Hashes of `hostname`, of each domain above it, and of its entity forms, the way network
-/// filters hash their `domain=` values.
+/// filters hash their `domain=` and `to=` values.
 ///
 /// `domain` is the registrable domain of `hostname`, as the domain resolver gives it. An entity
 /// form replaces the public suffix with `*`: for `www.google.co.uk` (domain `google.co.uk`), the

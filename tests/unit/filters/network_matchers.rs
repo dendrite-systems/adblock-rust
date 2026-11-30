@@ -549,19 +549,22 @@ mod match_tests {
             assert!(network_filter.matches_test(&request));
         }
 
-        // Exclude-only `$to=~` and broad-only `$to=` without any index key are dropped by the
-        // engine builder.
+        // Exclude-only `$to=~` and broad-only `$to=` without any other index key are kept.
         {
-            for rule in ["*$script,to=~foo.com", "*$script,to=com"] {
+            for (rule, url, expected) in [
+                ("*$script,to=~foo.com", "https://bar.com/foo.js", true),
+                ("*$script,to=~foo.com", "https://www.foo.com/foo.js", false),
+                ("*$script,to=com", "https://bar.com/foo.js", true),
+                ("*$script,to=com", "https://bar.org/foo.js", false),
+            ] {
                 let network_filter = NetworkFilter::parse(rule, true, Default::default()).unwrap();
-                let request = request::Request::new(
-                    "https://bar.com/foo.js",
-                    "https://example.com",
-                    "script",
-                    "",
-                )
-                .unwrap();
-                assert!(!network_filter.matches_test(&request), "{rule}");
+                let request =
+                    request::Request::new(url, "https://example.com", "script", "").unwrap();
+                assert_eq!(
+                    network_filter.matches_test(&request),
+                    expected,
+                    "{rule} {url}"
+                );
             }
         }
 
@@ -591,22 +594,21 @@ mod match_tests {
             assert!(!network_filter.matches_test(&request));
         }
 
-        // Mixed broad + specific: only the specific host is kept
+        // Mixed broad + specific: both are kept
         {
             let network_filter =
                 NetworkFilter::parse("foo$to=foo.com|net", true, Default::default()).unwrap();
-            assert_eq!(
-                network_filter.opt_to_domains,
-                Some(vec![utils::fast_hash("foo.com")])
-            );
-            let request =
-                request::Request::new("https://foo.com/foo", "https://example.com", "", "")
-                    .unwrap();
-            assert!(network_filter.matches_test(&request));
-            let request =
-                request::Request::new("https://other.net/foo", "https://example.com", "", "")
-                    .unwrap();
-            assert!(!network_filter.matches_test(&request));
+            let mut expected = vec![utils::fast_hash("foo.com"), utils::fast_hash("net")];
+            expected.sort_unstable();
+            assert_eq!(network_filter.opt_to_domains, Some(expected));
+            for (url, expected) in [
+                ("https://foo.com/foo", true),
+                ("https://other.net/foo", true),
+                ("https://other.org/foo", false),
+            ] {
+                let request = request::Request::new(url, "https://example.com", "", "").unwrap();
+                assert_eq!(network_filter.matches_test(&request), expected, "{url}");
+            }
         }
 
         // $from + specific $to
@@ -755,8 +757,7 @@ mod match_tests {
     }
 
     /// Real-world shapes taken from `data/brave/brave-main-list.txt` where `$to=` lists only
-    /// single-label destinations (TLDs). They are too common to index by, so they are only
-    /// kept when something selective narrows the filter.
+    /// single-label destinations (TLDs) or only exclusions.
     #[test]
     fn check_broad_to_option_real_world_rules() {
         fn matches(rule: &str, url: &str, source: &str, request_type: &str) -> bool {
@@ -766,16 +767,40 @@ mod match_tests {
         }
         let page = "https://page.example/";
 
-        // Dropped: nothing but `$to=<tld>` and a regex.
-        for rule in [
-            r"/^https:\/\/[0-9a-f]{10}\.[0-9a-f]{10}\.com\/[0-9a-f]{32}\.js$/$script,3p,match-case,to=com",
-            r"/^https?:\/\/[-a-z]{6,}\.(?:com?|info|pro|xyz)\/[a-d]x+$/$script,xhr,3p,match-case,to=co|com|info|pro|xyz",
-            "/^https:\\/\\/[a-z0-9-]{7,}\\.[a-z]{3,6}\\/assets\\/script$/$script,1p,match-case,to=~edu|~gov",
+        // Nothing but `$to=` and a regex: matched like any other filter.
+        for (rule, url, source, expected) in [
+            (
+                r"/^https:\/\/[0-9a-f]{10}\.[0-9a-f]{10}\.com\/[0-9a-f]{32}\.js$/$script,3p,match-case,to=com",
+                "https://0123456789.abcdef0123.com/0123456789abcdef0123456789abcdef.js",
+                page,
+                true,
+            ),
+            (
+                r"/^https?:\/\/[-a-z]{6,}\.(?:com?|info|pro|xyz)\/[a-d]x+$/$script,xhr,3p,match-case,to=co|com|info|pro|xyz",
+                "https://abcdefg.xyz/axx",
+                page,
+                true,
+            ),
+            (
+                "/^https:\\/\\/[a-z0-9-]{7,}\\.[a-z]{3,6}\\/assets\\/script$/$script,1p,match-case,to=~edu|~gov",
+                "https://abcdefgh.com/assets/script",
+                "https://abcdefgh.com/",
+                true,
+            ),
+            (
+                "/^https:\\/\\/[a-z0-9-]{7,}\\.[a-z]{3,6}\\/assets\\/script$/$script,1p,match-case,to=~edu|~gov",
+                "https://abcdefgh.edu/assets/script",
+                "https://abcdefgh.edu/",
+                false,
+            ),
         ] {
             let filter = NetworkFilter::parse(rule, true, Default::default()).unwrap();
             assert!(filter.has_to_option(), "{rule}");
-            let url = "https://0123456789.abcdef0123.com/0123456789abcdef0123456789abcdef.js";
-            assert!(!matches(rule, url, page, "script"), "{rule}");
+            assert_eq!(
+                matches(rule, url, source, "script"),
+                expected,
+                "{rule} {url}"
+            );
         }
 
         // Kept: `$from=` narrows the filter.
@@ -826,10 +851,11 @@ mod match_tests {
             "script"
         ));
 
-        // Mixed: specific hosts win, so the single-label entry is dropped from matching.
+        // Mixed: every listed destination matches, single-label ones included.
         let rule = "/ad/*$to=domain.com|net";
         assert!(matches(rule, "https://domain.com/ad/x", page, ""));
-        assert!(!matches(rule, "https://other.net/ad/x", page, ""));
+        assert!(matches(rule, "https://other.net/ad/x", page, ""));
+        assert!(!matches(rule, "https://other.org/ad/x", page, ""));
     }
 
     #[test]

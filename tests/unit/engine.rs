@@ -275,9 +275,9 @@ mod tests {
             assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42775);
         }
         let expected_hash: u64 = if cfg!(feature = "css-validation") {
-            8041754576027443930
+            5295250260256322911
         } else {
-            7842435401889480552
+            12602572458271159232
         };
 
         assert_eq!(
@@ -1088,28 +1088,82 @@ trustedSetLocalStorageItem("mol.ads.cmp.tcf.cache", "{\"getTCData\":{\"cmpId\":2
     }
 
     #[test]
-    fn broad_and_exclude_only_to_options_without_index_key_are_dropped() {
-        let engine = Engine::new_with_list_text(
-            [
-                "*$script,to=com",
-                "*$script,to=co.uk",
-                "*$script,to=github.io",
-                "*$script,to=com|net",
-                "*$script,to=~evil.com",
-            ]
-            .join("\n"),
-        );
-
-        for url in [
-            "https://other.com/a.js",
-            "https://foo.co.uk/a.js",
-            "https://foo.github.io/a.js",
-            "https://evil.net/a.js",
+    fn broad_and_exclude_only_to_options_are_matched() {
+        for (rule, url, blocked) in [
+            ("*$script,to=com", "https://other.com/a.js", true),
+            ("*$script,to=com", "https://other.org/a.js", false),
+            ("*$script,to=co.uk", "https://foo.co.uk/a.js", true),
+            ("*$script,to=github.io", "https://foo.github.io/a.js", true),
+            ("*$script,to=com|net", "https://evil.net/a.js", true),
+            ("*$script,to=~evil.com", "https://evil.net/a.js", true),
+            ("*$script,to=~evil.com", "https://www.evil.com/a.js", false),
         ] {
+            let engine = Engine::new_with_list_text(rule);
             let request = Request::new(url, "https://page.com", "script", "").unwrap();
-            assert!(
-                !engine.check_network_request(&request).should_block(),
-                "too-common / exclude-only $to= must not match: {url}"
+            assert_eq!(
+                engine.check_network_request(&request).should_block(),
+                blocked,
+                "{rule} {url}"
+            );
+        }
+    }
+
+    #[test]
+    fn to_option_entity() {
+        for (rule, url, blocked) in [
+            (
+                "*$script,to=google.*",
+                "https://www.google.co.uk/x.js",
+                true,
+            ),
+            ("*$script,to=google.*", "https://google.de/x.js", true),
+            (
+                "*$script,to=google.*",
+                "https://google.evil.biz/x.js",
+                false,
+            ),
+            ("*$script,to=google.*", "https://example.com/x.js", false),
+            (
+                "*$script,to=~google.*",
+                "https://apis.google.com/x.js",
+                false,
+            ),
+            (
+                "*$script,to=~google.*",
+                "https://google.evil.biz/x.js",
+                true,
+            ),
+            (
+                "||belliniepecuniaimmobili.$doc,to=belliniepecuniaimmobili.*",
+                "https://www.belliniepecuniaimmobili.it/",
+                true,
+            ),
+        ] {
+            let engine = Engine::new_with_list_text(rule);
+            let request_type = if url.ends_with(".js") {
+                "script"
+            } else {
+                "document"
+            };
+            let request = Request::new(url, "https://page.com", request_type, "").unwrap();
+            assert_eq!(
+                engine.check_network_request(&request).should_block(),
+                blocked,
+                "{rule} {url}"
+            );
+            let hostname = crate::url_parser::parse_url(url).unwrap();
+            let request = Request::preparsed(
+                url,
+                hostname.hostname(),
+                "page.com",
+                request_type,
+                true,
+                "get",
+            );
+            assert_eq!(
+                engine.check_network_request(&request).should_block(),
+                blocked,
+                "preparsed {rule} {url}"
             );
         }
     }
@@ -1135,8 +1189,8 @@ trustedSetLocalStorageItem("mol.ads.cmp.tcf.cache", "{\"getTCData\":{\"cmpId\":2
             "specific $to= should match after stripping broad labels"
         );
         assert!(
-            !blocked("https://other.net/a.js", "script"),
-            "broad $to=net is stripped when a specific destination exists"
+            blocked("https://other.net/a.js", "script"),
+            "broad $to=net is kept beside a specific destination"
         );
         assert!(
             blocked("https://ads.example/banner.gif", ""),
@@ -1148,9 +1202,10 @@ trustedSetLocalStorageItem("mol.ads.cmp.tcf.cache", "{\"getTCData\":{\"cmpId\":2
         assert!(blocked("https://sub.foo.github.io/a.js", "script"));
         assert!(!blocked("https://bar.github.io/a.js", "script"));
 
-        // `co.uk` is stripped next to a specific destination.
+        // `co.uk` is kept next to a specific destination.
         assert!(blocked("https://tracker.example/a.js", "script"));
-        assert!(!blocked("https://other.co.uk/a.js", "script"));
+        assert!(blocked("https://other.co.uk/a.js", "script"));
+        assert!(!blocked("https://other.org.uk/a.js", "script"));
     }
 
     #[test]
@@ -1235,7 +1290,7 @@ trustedSetLocalStorageItem("mol.ads.cmp.tcf.cache", "{\"getTCData\":{\"cmpId\":2
                 ".gif$from=thapcam.net,to=~thesports.com",
                 // Several `$from=` domains.
                 "*$frame,3p,from=jacquieetmicheltv.net|jacquieetmicheltv2.net,to=~my18pass.com",
-                // Exclude-only `$to=~` without any index key is dropped.
+                // Exclude-only `$to=~` without any other index key is still matched.
                 r"/^https:\/\/[a-z0-9-]{7,}\.[a-z]{3,6}\/assets\/script$/$script,1p,match-case,to=~edu|~gov",
             ]
             .join("\n"),
@@ -1296,9 +1351,14 @@ trustedSetLocalStorageItem("mol.ads.cmp.tcf.cache", "{\"getTCData\":{\"cmpId\":2
             "sub_frame"
         ));
 
-        assert!(!blocked(
+        assert!(blocked(
             "https://abcdefgh.com/assets/script",
             "https://abcdefgh.com/",
+            "script"
+        ));
+        assert!(!blocked(
+            "https://abcdefgh.edu/assets/script",
+            "https://abcdefgh.edu/",
             "script"
         ));
     }

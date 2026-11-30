@@ -61,6 +61,16 @@ fn parse_pipe_delimited_domains<'a>(
     Ok(domains)
 }
 
+/// Like [`parse_pipe_delimited_domains`], for options whose values must all be honoured: a regex
+/// value is refused rather than skipped, since skipping it would widen the filter.
+fn parse_pipe_delimited_hosts(value: &str) -> Result<Vec<(bool, &str)>, NetworkFilterError> {
+    let domains = parse_pipe_delimited_domains(value)?;
+    if domains.len() != value.split('|').count() {
+        return Err(NetworkFilterError::UnsupportedDomainValue);
+    }
+    Ok(domains)
+}
+
 /// Any option that appears on the right side of a network filter as initiated by a `$` character.
 /// All `bool` arguments below are `true` if the option stands alone, or `false` if the option is
 /// negated using a prepended `~`.
@@ -208,7 +218,7 @@ fn parse_filter_options<'a>(
             ("domain", _) | ("from", _) => {
                 NetworkFilterOption::Domain(parse_pipe_delimited_domains(value)?)
             }
-            ("to", _) => NetworkFilterOption::To(parse_pipe_delimited_domains(value)?),
+            ("to", _) => NetworkFilterOption::To(parse_pipe_delimited_hosts(value)?),
             ("badfilter", true) => return Err(NetworkFilterError::NegatedBadFilter),
             ("badfilter", false) => NetworkFilterOption::Badfilter,
             ("important", true) => return Err(NetworkFilterError::NegatedImportant),

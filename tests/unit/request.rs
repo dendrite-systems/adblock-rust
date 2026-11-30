@@ -18,6 +18,7 @@ mod tests {
             url,
             schema,
             hostname,
+            domain,
             source_hostname,
             source_domain,
             third_party,

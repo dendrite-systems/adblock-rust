@@ -770,9 +770,12 @@ mod parse_tests {
         }
         {
             let filter =
-                NetworkFilter::parse("||foo.com$to=/^foo/|bar.com", true, Default::default())
-                    .unwrap();
-            assert_eq!(filter.opt_to_domains.as_ref().map(|d| d.len()), Some(1));
+                NetworkFilter::parse("||foo.com$to=/^foo/|bar.com", true, Default::default());
+            // Skipping the regex value would widen the filter beyond what it was written for.
+            assert_eq!(
+                filter.err(),
+                Some(NetworkFilterError::UnsupportedDomainValue)
+            );
         }
         {
             let filter = NetworkFilter::parse(
@@ -788,23 +791,20 @@ mod parse_tests {
             );
         }
         {
-            // Single-label positives are stripped when a specific host is present.
+            // Single-label destinations are kept beside specific ones: `net` matches every
+            // `.net` host.
             let filter =
                 NetworkFilter::parse("||foo.com$to=domain.com|net", true, Default::default())
                     .unwrap();
-            assert_eq!(
-                filter.opt_to_domains,
-                Some(vec![utils::fast_hash("domain.com")])
-            );
+            let mut expected = vec![utils::fast_hash("domain.com"), utils::fast_hash("net")];
+            expected.sort_unstable();
+            assert_eq!(filter.opt_to_domains, Some(expected));
             assert_eq!(filter.opt_not_to_domains, None);
-            assert!(!filter.to_only_broad);
         }
         {
-            // Only too-common single-label `$to=` is flagged; with no selective tokens the
-            // builder drops it.
+            // With no other key, the filter is indexed by its destinations, however broad.
             let filter =
                 NetworkFilter::parse("*$script,to=com|net", true, Default::default()).unwrap();
-            assert!(filter.to_only_broad);
             let mut tokens_buffer = utils::TokensBuffer::default();
             assert_eq!(
                 filter.get_tokens(&mut tokens_buffer),
@@ -817,7 +817,6 @@ mod parse_tests {
                 NetworkFilter::parse("/somepath/*$script,to=com", true, Default::default())
                     .unwrap();
             assert_eq!(filter.opt_to_domains, Some(vec![utils::fast_hash("com")]));
-            assert!(filter.to_only_broad);
             let mut tokens_buffer = utils::TokensBuffer::default();
             assert_eq!(filter.get_tokens(&mut tokens_buffer), FilterTokens::Other);
             assert!(
@@ -827,10 +826,9 @@ mod parse_tests {
             );
         }
         {
-            // Public suffixes (multi-label too) are broad; the registrable domain is specific.
+            // Public suffixes are destinations like any other.
             for line in ["*$to=co.uk", "*$to=github.io"] {
                 let filter = NetworkFilter::parse(line, true, Default::default()).unwrap();
-                assert!(filter.to_only_broad, "{line}");
                 let mut tokens_buffer = utils::TokensBuffer::default();
                 assert_eq!(
                     filter.get_tokens(&mut tokens_buffer),
@@ -840,7 +838,6 @@ mod parse_tests {
             }
             let filter =
                 NetworkFilter::parse("*$to=foo.github.io", true, Default::default()).unwrap();
-            assert!(!filter.to_only_broad);
             assert_eq!(
                 filter.opt_to_domains,
                 Some(vec![utils::fast_hash("foo.github.io")])
@@ -848,18 +845,15 @@ mod parse_tests {
             let filter =
                 NetworkFilter::parse("||foo.com$to=bar.com|co.uk", true, Default::default())
                     .unwrap();
-            assert_eq!(
-                filter.opt_to_domains,
-                Some(vec![utils::fast_hash("bar.com")])
-            );
-            assert!(!filter.to_only_broad);
+            let mut expected = vec![utils::fast_hash("bar.com"), utils::fast_hash("co.uk")];
+            expected.sort_unstable();
+            assert_eq!(filter.opt_to_domains, Some(expected));
         }
         {
             // A public-suffix `$to=` next to a hostname pattern is indexed by the pattern.
             let filter =
                 NetworkFilter::parse("||example.com^$to=co.uk", true, Default::default()).unwrap();
             assert_eq!(filter.opt_to_domains, Some(vec![utils::fast_hash("co.uk")]));
-            assert!(filter.to_only_broad);
             let mut tokens_buffer = utils::TokensBuffer::default();
             assert_eq!(filter.get_tokens(&mut tokens_buffer), FilterTokens::Other);
         }

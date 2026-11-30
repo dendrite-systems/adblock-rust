@@ -99,6 +99,8 @@ pub enum NetworkFilterError {
     MatchCaseWithoutFullRegex,
     #[error("no supported domains")]
     NoSupportedDomains,
+    #[error("unsupported domain value")]
+    UnsupportedDomainValue,
 }
 
 bitflags::bitflags! {
@@ -414,11 +416,6 @@ pub struct NetworkFilter<'a> {
     pub opt_not_domains: Option<Vec<Hash>>,
     pub opt_to_domains: Option<Vec<Hash>>,
     pub opt_not_to_domains: Option<Vec<Hash>>,
-    /// `true` when all positive `$to=` destinations are too common (single-label, e.g. `com`) to
-    /// be used as an index key. Such filters are only kept if they can be indexed by something
-    /// else (see `NetworkFilterListBuilder::add_filter`).
-    #[serde(default)]
-    pub(crate) to_only_broad: bool,
     /// Used for `$redirect`, `$redirect-rule`, `$csp`, and `$removeparam` - only one of which is
     /// supported per-rule.
     pub modifier_option: Option<&'a str>,
@@ -511,66 +508,6 @@ fn hash_pipe_delimited_domains(
     );
 }
 
-/// Hashes `$to=` domains.
-///
-/// Single-label positives (`com`, `net`, …) are too common to use as index keys:
-/// - If any specific positive exists, broad positives are dropped entirely (they are not
-///   matched either), e.g. `$to=domain.com|net` only matches `domain.com`.
-/// - If positives are only broad, they are kept for match-time checks; the filter builder then
-///   keeps the filter only if it can be indexed by something else (pattern/hostname tokens or
-///   `$domain=`/`$from=`).
-///
-/// Returns `true` when the stored positives are only broad single-label destinations.
-fn hash_pipe_delimited_to_domains(
-    domains: Vec<(bool, &str)>,
-    opt_domains: &mut Option<Vec<Hash>>,
-    opt_not_domains: &mut Option<Vec<Hash>>,
-) -> bool {
-    let mut specific: Vec<Hash> = vec![];
-    let mut broad: Vec<Hash> = vec![];
-    let mut opt_not_domains_array: Vec<Hash> = vec![];
-
-    for (enabled, domain) in domains {
-        if !enabled {
-            opt_not_domains_array.push(utils::fast_hash(domain));
-            continue;
-        }
-        let domain_hash = utils::fast_hash(domain);
-        if is_broad_to_domain(domain) {
-            broad.push(domain_hash);
-        } else {
-            specific.push(domain_hash);
-        }
-    }
-
-    let only_broad = specific.is_empty() && !broad.is_empty();
-    let opt_domains_array = if specific.is_empty() { broad } else { specific };
-
-    finish_hashed_domains(
-        opt_domains_array,
-        opt_not_domains_array,
-        opt_domains,
-        opt_not_domains,
-    );
-    only_broad
-}
-
-fn is_broad_to_domain(domain: &str) -> bool {
-    #[cfg(feature = "embedded-domain-resolver")]
-    {
-        use addr::parser::DomainName;
-        use addr::psl::List;
-        match List.parse_domain_name(domain) {
-            Ok(parsed) => parsed.root().is_none(),
-            Err(_) => !domain.contains('.'),
-        }
-    }
-    #[cfg(not(feature = "embedded-domain-resolver"))]
-    {
-        !domain.contains('.')
-    }
-}
-
 fn finish_hashed_domains(
     mut opt_domains_array: Vec<Hash>,
     mut opt_not_domains_array: Vec<Hash>,
@@ -619,7 +556,6 @@ impl<'a> NetworkFilter<'a> {
         let mut opt_not_domains: Option<Vec<Hash>> = None;
         let mut opt_to_domains: Option<Vec<Hash>> = None;
         let mut opt_not_to_domains: Option<Vec<Hash>> = None;
-        let mut to_only_broad = false;
 
         let mut modifier_option: Option<&'a str> = None;
         let mut tag: Option<&'a str> = None;
@@ -661,7 +597,7 @@ impl<'a> NetworkFilter<'a> {
                         );
                     }
                     NetworkFilterOption::To(domains) => {
-                        to_only_broad = hash_pipe_delimited_to_domains(
+                        hash_pipe_delimited_domains(
                             domains,
                             &mut opt_to_domains,
                             &mut opt_not_to_domains,
@@ -1000,7 +936,6 @@ impl<'a> NetworkFilter<'a> {
             opt_not_domains,
             opt_to_domains,
             opt_not_to_domains,
-            to_only_broad,
             tag,
             raw_line: if debug {
                 Some(Cow::Borrowed(line))
@@ -1056,7 +991,6 @@ impl<'a> NetworkFilter<'a> {
             opt_not_domains: None,
             opt_to_domains: None,
             opt_not_to_domains: None,
-            to_only_broad: false,
             tag: None,
             raw_line: if debug { Some(Cow::Owned(rule)) } else { None },
             modifier_option: None,

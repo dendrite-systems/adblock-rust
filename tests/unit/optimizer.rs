@@ -345,6 +345,33 @@ mod optimization_tests_pattern_group {
     }
 
     #[test]
+    fn fused_regex_skips_patterns_that_do_not_compile() {
+        let rules = [
+            r"/^https:\/\/[0-9]+\.b-cdn\.net\/w\.js$/$script,3p,match-case",
+            // Look-around and back-references are not supported by the regex crate.
+            r"/^https:\/\/(?!www\.)[a-z]+\.example\.com\/ad\.js$/$script,3p,match-case",
+            r"/^https:\/\/([a-z])\1\.example\.net\/ad\.js$/$script,3p,match-case",
+        ];
+        let (filters, _) = lists::parse_filters(rules, true, Default::default());
+        let fused = SimplePatternGroup {}.fusion(filters);
+        assert!(fused.is_complete_regex());
+
+        let check = |url: &str, matches: bool| {
+            let request = Request::new(url, "https://example.org", "script", "").unwrap();
+            assert_eq!(fused.matches_test(&request), matches, "{url}");
+        };
+        check("https://123.b-cdn.net/w.js", true);
+        check("https://abc.b-cdn.net/w.js", false);
+        check("https://ads.example.com/ad.js", false);
+
+        // A set where no pattern compiles still matches nothing.
+        let (filters, _) =
+            lists::parse_filters(rules[1..].iter().copied(), true, Default::default());
+        let fused = SimplePatternGroup {}.fusion(filters);
+        check_match(&fused, "ad.js", false);
+    }
+
+    #[test]
     fn combines_simple_regex_patterns() {
         let rules = [
             "/static/ad-",

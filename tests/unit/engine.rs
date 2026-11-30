@@ -649,6 +649,25 @@ mod tests {
     }
 
     #[test]
+    fn regex_rules_survive_an_invalid_neighbour() {
+        let engine = Engine::new_with_list_text(
+            [
+                r"/^https:\/\/[0-9]+\.b-cdn\.net\/w\.js$/$script,3p,match-case",
+                r"/^https:\/\/(?!www\.)[a-z]+\.example\.com\/ad\.js$/$script,3p,match-case",
+            ]
+            .join("\n"),
+        );
+        let request = Request::new(
+            "https://123.b-cdn.net/w.js",
+            "https://example.org/",
+            "script",
+            "",
+        )
+        .unwrap();
+        assert!(engine.check_network_request(&request).should_block());
+    }
+
+    #[test]
     fn important_redirect() {
         let mut filter_set = FilterSet::new(true);
         filter_set.add_filters([

@@ -216,22 +216,37 @@ where
 
     if escaped_patterns.is_empty() {
         CompiledRegex::MatchAll
-    } else if escaped_patterns.len() == 1 {
-        let pattern = &escaped_patterns[0];
-        match BytesRegexBuilder::new(pattern).unicode(false).build() {
-            Ok(compiled) => CompiledRegex::Compiled(compiled),
-            Err(e) => {
-                // println!("Regex parsing failed ({:?})", e);
-                CompiledRegex::RegexParsingError(e)
-            }
-        }
     } else {
-        match BytesRegexSetBuilder::new(escaped_patterns)
+        compile_patterns(&escaped_patterns)
+    }
+}
+
+fn compile_patterns<S: AsRef<str>>(patterns: &[S]) -> CompiledRegex {
+    if let [pattern] = patterns {
+        return match BytesRegexBuilder::new(pattern.as_ref())
             .unicode(false)
             .build()
         {
-            Ok(compiled) => CompiledRegex::CompiledSet(compiled),
+            Ok(compiled) => CompiledRegex::Compiled(compiled),
             Err(e) => CompiledRegex::RegexParsingError(e),
+        };
+    }
+    match BytesRegexSetBuilder::new(patterns).unicode(false).build() {
+        Ok(compiled) => CompiledRegex::CompiledSet(compiled),
+        Err(e) => {
+            // The optimizer fuses filters into one set, and a single pattern the regex crate can't
+            // compile (look-around, back-references) fails the whole set. Leave out the patterns
+            // that fail on their own so that the others still match.
+            let valid: Vec<&str> = patterns
+                .iter()
+                .map(AsRef::as_ref)
+                .filter(|p| BytesRegexBuilder::new(p).unicode(false).build().is_ok())
+                .collect();
+            if valid.is_empty() || valid.len() == patterns.len() {
+                CompiledRegex::RegexParsingError(e)
+            } else {
+                compile_patterns(&valid)
+            }
         }
     }
 }

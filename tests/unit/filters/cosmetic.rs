@@ -120,6 +120,39 @@ mod parse_tests {
         );
     }
 
+    #[test]
+    fn generic_unhide() {
+        check_parse_result(
+            "#@#.selector",
+            CosmeticFilterBreakdown {
+                selector: SelectorType::PlainCss(".selector".to_string()),
+                unhide: true,
+                ..Default::default()
+            },
+        );
+        check_parse_result(
+            r#"#@#[id^="div-gpt-ad"]"#,
+            CosmeticFilterBreakdown {
+                selector: SelectorType::PlainCss(r#"[id^="div-gpt-ad"]"#.to_string()),
+                unhide: true,
+                ..Default::default()
+            },
+        );
+        // Scriptlet and action exceptions still need a site.
+        assert_eq!(
+            parse_cf("#@#+js(nowebrtc.js)").err(),
+            Some(CosmeticFilterError::GenericScriptInject)
+        );
+        assert_eq!(
+            parse_cf("#@#.selector:style(color: red)").err(),
+            Some(CosmeticFilterError::GenericAction)
+        );
+        assert_eq!(
+            parse_cf("#@#.selector:remove()").err(),
+            Some(CosmeticFilterError::GenericAction)
+        );
+    }
+
     /// Produces a sorted vec of the hashes of all the given domains.
     ///
     /// For convenience, the return value is wrapped in a `Some()` to be consumed by a

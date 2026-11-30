@@ -228,6 +228,10 @@ pub enum CbRuleCreationFailure {
     FromNotSupported,
     /// Content blocking rules cannot support procedural cosmetic filter operators.
     ProceduralCosmeticFiltersUnsupported,
+    /// A generic cosmetic exception (`#@#selector`) has no rule of its own in content blocking
+    /// syntax. [`crate::lists::FilterSet::into_content_blocking`] applies it by leaving out the
+    /// generic hiding rules it turns off.
+    CosmeticGenericUnhideUnsupported,
 }
 
 impl TryFrom<ParsedLine<'_>> for CbRuleEquivalent {
@@ -614,6 +618,9 @@ impl TryFrom<CosmeticFilter> for CbRule {
         }
         if v.mask.contains(CosmeticFilterMask::SCRIPT_INJECT) {
             return Err(CbRuleCreationFailure::ScriptletInjectionsNotSupported);
+        }
+        if v.mask.contains(CosmeticFilterMask::UNHIDE) && !v.has_hostname_constraint() {
+            return Err(CbRuleCreationFailure::CosmeticGenericUnhideUnsupported);
         }
 
         if let Some(raw_line) = v.raw_line.as_deref() {

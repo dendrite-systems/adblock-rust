@@ -293,6 +293,7 @@ impl FilterSet {
         self,
     ) -> Result<(Vec<crate::content_blocking::CbRule>, Vec<String>), ()> {
         use crate::content_blocking;
+        use crate::filters::cosmetic::CosmeticFilterMask;
         use std::collections::HashSet;
 
         let FilterSet {
@@ -353,6 +354,24 @@ impl FilterSet {
         });
 
         let add_fp_document_exception = !filters_used.is_empty();
+
+        // A generic exception (`#@#selector`) turns off the generic hiding rules with its selector.
+        let generic_unhides: HashSet<String> = cosmetic_filters
+            .iter()
+            .filter(|filter| {
+                filter.mask.contains(CosmeticFilterMask::UNHIDE)
+                    && !filter.has_hostname_constraint()
+            })
+            .filter_map(|filter| filter.plain_css_selector().map(str::to_owned))
+            .collect();
+        cosmetic_filters.retain(|filter| {
+            filter.hostnames.is_some()
+                || filter.entities.is_some()
+                || filter.mask.contains(CosmeticFilterMask::UNHIDE)
+                || !filter
+                    .plain_css_selector()
+                    .is_some_and(|selector| generic_unhides.contains(selector))
+        });
 
         cosmetic_filters.into_iter().for_each(|filter| {
             let original_rule = *filter

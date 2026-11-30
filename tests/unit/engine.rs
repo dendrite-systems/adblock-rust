@@ -272,12 +272,12 @@ mod tests {
                 Some("https://github.com/uBlockOrigin/uAssets".to_string())
             );
             assert_eq!(debug_info.source_info[0].network_filter_count, 124261);
-            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42775);
+            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42832);
         }
         let expected_hash: u64 = if cfg!(feature = "css-validation") {
-            8871275760195103815
+            8657847115778255334
         } else {
-            8180986015489572218
+            13666597016335238701
         };
 
         assert_eq!(
@@ -572,6 +572,48 @@ mod tests {
                 );
                 assert_eq!(result.generichide, expected_generichide);
             });
+    }
+
+    #[test]
+    fn generic_unhide_from_another_list() {
+        let mut filter_set = FilterSet::new(false);
+        filter_set.add_filters(
+            [
+                r#"##[id^="div-gpt-ad"]"#,
+                "##.ad-slot",
+                "###ad-box",
+                "~example.com##.kept-out",
+                "##.stays",
+            ],
+            Default::default(),
+        );
+        filter_set.add_filters(
+            [
+                r#"#@#[id^="div-gpt-ad"]"#,
+                "#@#.ad-slot",
+                "#@##ad-box",
+                "#@#.kept-out",
+                r#"##[id^="div-gpt-ad"]:not([style^="width: 1px"])"#,
+            ],
+            Default::default(),
+        );
+        let engine = Engine::new_with_filter_set(filter_set);
+
+        for url in ["https://test.com", "https://example.com"] {
+            let result = engine.url_cosmetic_resources(url);
+            assert_eq!(
+                result.hide_selectors,
+                HashSet::from([r#"[id^="div-gpt-ad"]:not([style^="width: 1px"])"#.to_owned()])
+            );
+            assert_eq!(
+                engine.hidden_class_id_selectors(
+                    ["ad-slot", "kept-out", "stays"],
+                    ["ad-box"],
+                    &result.exceptions
+                ),
+                [".stays"]
+            );
+        }
     }
 
     #[test]

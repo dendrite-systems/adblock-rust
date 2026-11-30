@@ -662,6 +662,55 @@ mod cosmetic_cache_tests {
     }
 
     #[test]
+    fn generic_exceptions() {
+        let rules = [
+            "#@#.a-class",
+            "##.a-class",
+            "##.a-class .with .children",
+            "###simple-id",
+            "#@##simple-id",
+            "##div > p",
+            "#@#div > p",
+            "~example.com##a[href=\"notbad.com\"]",
+            "#@#a[href=\"notbad.com\"]",
+            "##a[href=\"bad.com\"]",
+            // Compared as the parser returns them: as written, or in canonical form with
+            // `css-validation`.
+            "##[data-quoted=\"x\"]",
+            "#@#[data-quoted='x']",
+            // Site-specific rules and exceptions keep applying.
+            "example.com##.specific",
+            "#@#.specific",
+            "##.site-unhide",
+            "example.com#@#.site-unhide",
+        ];
+        let cfcache = CosmeticFilterCache::from_rules(rules);
+        let resources = ResourceStorage::default();
+
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.com", false);
+        let mut expected_hides = HashSet::new();
+        expected_hides.insert("a[href=\"bad.com\"]".to_owned());
+        if !cfg!(feature = "css-validation") {
+            expected_hides.insert("[data-quoted=\"x\"]".to_owned());
+        }
+        assert_eq!(out.hide_selectors, expected_hides);
+        assert!(out.exceptions.is_empty());
+
+        let out = cfcache.hidden_class_id_selectors(
+            ["a-class", "children", "site-unhide"],
+            ["simple-id"],
+            &HashSet::default(),
+        );
+        assert_eq!(out, [".a-class .with .children", ".site-unhide"]);
+
+        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false);
+        expected_hides.insert(".specific".to_owned());
+        assert_eq!(out.hide_selectors, expected_hides);
+        let out = cfcache.hidden_class_id_selectors(["site-unhide"], EMPTY, &out.exceptions);
+        assert_eq!(out, Vec::<String>::new());
+    }
+
+    #[test]
     fn apply_to_tld() {
         use crate::resources::ResourceType;
 

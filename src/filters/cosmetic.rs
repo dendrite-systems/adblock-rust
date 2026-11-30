@@ -24,6 +24,8 @@ pub enum CosmeticFilterError {
     InvalidCssStyle,
     #[error("invalid css selector")]
     InvalidCssSelector,
+    /// No longer returned: a generic exception (`#@#selector`) turns the generic rule with the
+    /// same selector off on every site.
     #[error("generic unhide")]
     GenericUnhide,
     #[error("generic script inject")]
@@ -434,9 +436,6 @@ impl CosmeticFilter {
             let mut between_sharps = &line[after_sharp_index..second_sharp_index];
             if between_sharps.starts_with('@') {
                 // Exception marker will always come first.
-                if sharp_index == 0 {
-                    return Err(CosmeticFilterError::GenericUnhide);
-                }
                 mask |= CosmeticFilterMask::UNHIDE;
                 between_sharps = &between_sharps[1..];
             }

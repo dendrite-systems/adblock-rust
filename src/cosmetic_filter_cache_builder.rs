@@ -64,6 +64,11 @@ struct StringVector(Vec<String>);
 
 #[derive(Default)]
 pub(crate) struct CosmeticFilterCacheBuilder<'a> {
+    /// Selectors of generic hiding rules, stored once every rule has been added so that a generic
+    /// exception from any list can turn them off.
+    generic_hides: Vec<String>,
+    /// Selectors of generic exceptions, `#@#selector`.
+    generic_unhides: HashSet<String>,
     simple_class_rules: HashSetBuilder<String>,
     simple_id_rules: HashSetBuilder<String>,
     misc_generic_selectors: HashSet<String>,
@@ -99,6 +104,24 @@ impl<'a> CosmeticFilterCacheBuilder<'a> {
             }
         };
 
+        if rule.mask.contains(CosmeticFilterMask::UNHIDE) {
+            self.generic_unhides.insert(selector);
+        } else {
+            self.generic_hides.push(selector);
+        }
+    }
+
+    /// Stores the generic hiding rules that no generic exception names. Selectors are compared as
+    /// the parser returns them, the same way site-specific exceptions are.
+    fn store_generic_hides(&mut self) {
+        for selector in std::mem::take(&mut self.generic_hides) {
+            if !self.generic_unhides.contains(&selector) {
+                self.store_generic_hide(selector);
+            }
+        }
+    }
+
+    fn store_generic_hide(&mut self, selector: String) {
         if selector.starts_with('.') {
             if let Some(key) = key_from_selector(&selector) {
                 assert!(key.starts_with('.'));
@@ -251,9 +274,10 @@ impl<'a> FlatSerialize<'a, EngineFlatBuilder<'a>> for CosmeticFilterCacheBuilder
     type Output = WIPOffset<fb::CosmeticFilters<'a>>;
 
     fn serialize(
-        value: Self,
+        mut value: Self,
         builder: &mut EngineFlatBuilder<'a>,
     ) -> WIPOffset<fb::CosmeticFilters<'a>> {
+        value.store_generic_hides();
         let complex_class_rules = HashMapBuilder::finish(value.complex_class_rules, builder);
         let complex_id_rules = HashMapBuilder::finish(value.complex_id_rules, builder);
 

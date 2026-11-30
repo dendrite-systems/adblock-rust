@@ -224,7 +224,7 @@ pub enum CbRuleCreationFailure {
     /// Valid content blocking rules can only include ASCII characters.
     RuleContainsNonASCII,
     /// `from` as a `domain` alias is not currently supported in content blocking syntax.
-    /// `to` is similarly not supported.
+    /// `to`, `denyallow`, `strict1p` and `strict3p` are similarly not supported.
     FromNotSupported,
     /// Content blocking rules cannot support procedural cosmetic filter operators.
     ProceduralCosmeticFiltersUnsupported,
@@ -425,7 +425,12 @@ impl TryFrom<NetworkFilter<'_>> for CbRuleEquivalent {
                 .to_string(),
             };
 
-            if v.opt_to_domains.is_some() || v.opt_not_to_domains.is_some() {
+            if v.opt_to_domains.is_some()
+                || v.opt_not_to_domains.is_some()
+                || v.mask.intersects(
+                    NetworkFilterMask::STRICT_FIRST_PARTY | NetworkFilterMask::STRICT_THIRD_PARTY,
+                )
+            {
                 return Err(CbRuleCreationFailure::FromNotSupported);
             }
 

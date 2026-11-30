@@ -415,6 +415,20 @@ pub fn check_options(mask: NetworkFilterMask, request: &request::Request) -> boo
     {
         return false;
     }
+    if mask
+        .intersects(NetworkFilterMask::STRICT_FIRST_PARTY | NetworkFilterMask::STRICT_THIRD_PARTY)
+    {
+        // The first hash of each is the full hostname's.
+        let same_hostname = matches!(
+            (&request.hostname_hashes, &request.source_hostname_hashes),
+            (Some(hostname), Some(source)) if hostname.first() == source.first()
+        );
+        if mask.contains(NetworkFilterMask::STRICT_FIRST_PARTY) && !same_hostname
+            || mask.contains(NetworkFilterMask::STRICT_THIRD_PARTY) && same_hostname
+        {
+            return false;
+        }
+    }
     true
 }
 

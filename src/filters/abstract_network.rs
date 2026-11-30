@@ -78,6 +78,9 @@ fn parse_pipe_delimited_hosts(value: &str) -> Result<Vec<(bool, &str)>, NetworkF
 pub(crate) enum NetworkFilterOption<'a> {
     Domain(Vec<(bool, &'a str)>),
     To(Vec<(bool, &'a str)>),
+    Denyallow(Vec<(bool, &'a str)>),
+    StrictFirstParty,
+    StrictThirdParty,
     Badfilter,
     Important,
     MatchCase,
@@ -219,6 +222,11 @@ fn parse_filter_options<'a>(
                 NetworkFilterOption::Domain(parse_pipe_delimited_domains(value)?)
             }
             ("to", _) => NetworkFilterOption::To(parse_pipe_delimited_hosts(value)?),
+            ("denyallow", false) => {
+                NetworkFilterOption::Denyallow(parse_pipe_delimited_hosts(value)?)
+            }
+            ("strict1p", false) => NetworkFilterOption::StrictFirstParty,
+            ("strict3p", false) => NetworkFilterOption::StrictThirdParty,
             ("badfilter", true) => return Err(NetworkFilterError::NegatedBadFilter),
             ("badfilter", false) => NetworkFilterOption::Badfilter,
             ("important", true) => return Err(NetworkFilterError::NegatedImportant),

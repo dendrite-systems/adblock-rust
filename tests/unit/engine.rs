@@ -271,13 +271,13 @@ mod tests {
                 debug_info.source_info[0].homepage,
                 Some("https://github.com/uBlockOrigin/uAssets".to_string())
             );
-            assert_eq!(debug_info.source_info[0].network_filter_count, 124302);
+            assert_eq!(debug_info.source_info[0].network_filter_count, 124589);
             assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42775);
         }
         let expected_hash: u64 = if cfg!(feature = "css-validation") {
-            5295250260256322911
+            1361845382190874293
         } else {
-            12602572458271159232
+            7005680821418764465
         };
 
         assert_eq!(
@@ -1164,6 +1164,109 @@ trustedSetLocalStorageItem("mol.ads.cmp.tcf.cache", "{\"getTCData\":{\"cmpId\":2
                 engine.check_network_request(&request).should_block(),
                 blocked,
                 "preparsed {rule} {url}"
+            );
+        }
+    }
+
+    #[test]
+    fn denyallow() {
+        let engine = Engine::new_with_list_text(
+            [
+                "*$3p,script,denyallow=x.com|y.com,domain=a.com|b.com",
+                "||ads.example.net^$script",
+                "@@*$script,denyallow=googletagmanager.com,domain=sonixgvn.net",
+            ]
+            .join("\n"),
+        );
+        for (url, source, blocked) in [
+            ("https://cdn.z.com/s.js", "https://a.com/", true),
+            ("https://cdn.z.com/s.js", "https://www.b.com/", true),
+            ("https://x.com/s.js", "https://a.com/", false),
+            ("https://cdn.y.com/s.js", "https://a.com/", false),
+            ("https://cdn.z.com/s.js", "https://c.com/", false),
+            ("https://ads.example.net/s.js", "https://example.org/", true),
+            // The exception lifts the block for every host but the one it names.
+            (
+                "https://ads.example.net/s.js",
+                "https://sonixgvn.net/",
+                false,
+            ),
+            (
+                "https://www.googletagmanager.com/gtag/js",
+                "https://sonixgvn.net/",
+                false,
+            ),
+        ] {
+            let request = Request::new(url, source, "script", "").unwrap();
+            assert_eq!(
+                engine.check_network_request(&request).should_block(),
+                blocked,
+                "{url} from {source}"
+            );
+        }
+
+        let engine = Engine::new_with_list_text(
+            [
+                "||googletagmanager.com^$script",
+                "@@*$script,denyallow=googletagmanager.com,domain=sonixgvn.net",
+            ]
+            .join("\n"),
+        );
+        let request = Request::new(
+            "https://www.googletagmanager.com/gtag/js",
+            "https://sonixgvn.net/",
+            "script",
+            "",
+        )
+        .unwrap();
+        assert!(engine.check_network_request(&request).should_block());
+    }
+
+    #[test]
+    fn strict_party() {
+        // The table in uBlock Origin's documentation of `strict1p` and `strict3p`.
+        let engine = Engine::new_with_list_text(
+            [
+                "/strict1p/*$strict1p",
+                "/strict3p/*$strict3p",
+                "||example.org/excepted/",
+                "@@||example.org/excepted/$strict3p",
+            ]
+            .join("\n"),
+        );
+        let context = "https://www.example.org/";
+        for (host, strict1p, strict3p) in [
+            ("www.example.org", true, false),
+            ("subdomain.example.org", false, true),
+            ("www.example.com", false, true),
+        ] {
+            for (path, expected) in [("strict1p", strict1p), ("strict3p", strict3p)] {
+                let url = format!("https://{host}/{path}/x.js");
+                let request = Request::new(&url, context, "script", "").unwrap();
+                assert_eq!(
+                    engine.check_network_request(&request).should_block(),
+                    expected,
+                    "{url}"
+                );
+                let request =
+                    Request::preparsed(&url, host, "www.example.org", "script", true, "get");
+                assert_eq!(
+                    engine.check_network_request(&request).should_block(),
+                    expected,
+                    "preparsed {url}"
+                );
+            }
+        }
+        // Exceptions too.
+        for (url, blocked) in [
+            ("https://www.example.org/excepted/x.js", true),
+            ("https://cdn.example.org/excepted/x.js", false),
+        ] {
+            let request = Request::new(url, context, "script", "").unwrap();
+            assert_eq!(
+                engine.check_network_request(&request).should_block(),
+                blocked,
+                "{url}"
             );
         }
     }

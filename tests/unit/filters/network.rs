@@ -731,6 +731,84 @@ mod parse_tests {
     }
 
     #[test]
+    fn parses_denyallow() {
+        let filter = NetworkFilter::parse(
+            "*$3p,script,denyallow=x.com|y.com,domain=a.com|b.com",
+            true,
+            Default::default(),
+        )
+        .unwrap();
+        let mut hosts = vec![utils::fast_hash("x.com"), utils::fast_hash("y.com")];
+        hosts.sort_unstable();
+        assert_eq!(filter.opt_to_domains, None);
+        assert_eq!(filter.opt_not_to_domains, Some(hosts));
+
+        // Combined with `to=`.
+        let filter = NetworkFilter::parse(
+            "*$script,to=example.com,denyallow=cdn.example.com,domain=a.com",
+            true,
+            Default::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            filter.opt_to_domains,
+            Some(vec![utils::fast_hash("example.com")])
+        );
+        assert_eq!(
+            filter.opt_not_to_domains,
+            Some(vec![utils::fast_hash("cdn.example.com")])
+        );
+
+        for (line, error) in [
+            (
+                "*$3p,script,denyallow=x.com",
+                NetworkFilterError::DenyallowWithoutDomain,
+            ),
+            (
+                "*$3p,denyallow=x.*,domain=a.com",
+                NetworkFilterError::UnsupportedDomainValue,
+            ),
+            (
+                "*$3p,denyallow=~x.com,domain=a.com",
+                NetworkFilterError::UnsupportedDomainValue,
+            ),
+            (
+                "*$3p,denyallow=x.com|/x/,domain=a.com",
+                NetworkFilterError::UnsupportedDomainValue,
+            ),
+            (
+                "*$3p,~denyallow=x.com,domain=a.com",
+                NetworkFilterError::UnrecognisedOption,
+            ),
+        ] {
+            assert_eq!(
+                NetworkFilter::parse(line, true, Default::default()).err(),
+                Some(error),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn parses_strict_party() {
+        let filter =
+            NetworkFilter::parse("||example.org^$strict1p", true, Default::default()).unwrap();
+        assert!(filter.mask.contains(NetworkFilterMask::STRICT_FIRST_PARTY));
+        assert!(!filter.mask.contains(NetworkFilterMask::STRICT_THIRD_PARTY));
+        let filter =
+            NetworkFilter::parse("||example.org^$strict3p", true, Default::default()).unwrap();
+        assert!(filter.mask.contains(NetworkFilterMask::STRICT_THIRD_PARTY));
+        assert!(!filter.mask.contains(NetworkFilterMask::STRICT_FIRST_PARTY));
+        for line in ["||example.org^$~strict1p", "||example.org^$~strict3p"] {
+            assert_eq!(
+                NetworkFilter::parse(line, true, Default::default()).err(),
+                Some(NetworkFilterError::UnrecognisedOption),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
     fn parses_to() {
         {
             let filter =

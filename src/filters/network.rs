@@ -101,6 +101,8 @@ pub enum NetworkFilterError {
     NoSupportedDomains,
     #[error("unsupported domain value")]
     UnsupportedDomainValue,
+    #[error("denyallow without domain")]
+    DenyallowWithoutDomain,
 }
 
 bitflags::bitflags! {
@@ -127,6 +129,9 @@ bitflags::bitflags! {
         const HAS_TO_OPTION = 1 << 15;
         const THIRD_PARTY = 1 << 16;
         const FIRST_PARTY = 1 << 17;
+        // `strict1p` / `strict3p`: the request and its source have the same / another hostname.
+        const STRICT_FIRST_PARTY = 1 << 23;
+        const STRICT_THIRD_PARTY = 1 << 31;
         // Full document rules are not implied by negated types.
         const FROM_DOCUMENT = 1 << 29;
 
@@ -448,8 +453,21 @@ impl PartialOrd for NetworkFilter<'_> {
 fn validate_options(options: &[NetworkFilterOption<'_>]) -> Result<(), NetworkFilterError> {
     let mut has_csp = false;
     let mut has_content_type = false;
+    let mut has_domain = false;
+    let mut has_denyallow = false;
     let mut modifier_options = 0;
     for option in options {
+        if let NetworkFilterOption::Denyallow(hosts) = option {
+            has_denyallow = true;
+            // uBlock Origin supports neither entities nor exclusions in `denyallow=`.
+            if hosts
+                .iter()
+                .any(|(enabled, host)| !enabled || host.ends_with(".*"))
+            {
+                return Err(NetworkFilterError::UnsupportedDomainValue);
+            }
+        }
+        has_domain |= matches!(option, NetworkFilterOption::Domain(..));
         if matches!(option, NetworkFilterOption::Csp(..)) {
             has_csp = true;
             modifier_options += 1;
@@ -465,6 +483,9 @@ fn validate_options(options: &[NetworkFilterOption<'_>]) -> Result<(), NetworkFi
     }
     if modifier_options > 1 {
         return Err(NetworkFilterError::MultipleModifierOptions);
+    }
+    if has_denyallow && !has_domain {
+        return Err(NetworkFilterError::DenyallowWithoutDomain);
     }
 
     Ok(())
@@ -556,6 +577,8 @@ impl<'a> NetworkFilter<'a> {
         let mut opt_not_domains: Option<Vec<Hash>> = None;
         let mut opt_to_domains: Option<Vec<Hash>> = None;
         let mut opt_not_to_domains: Option<Vec<Hash>> = None;
+        // `to=` and `denyallow=` both restrict the request hostname.
+        let mut to_domains: Vec<(bool, &'a str)> = vec![];
 
         let mut modifier_option: Option<&'a str> = None;
         let mut tag: Option<&'a str> = None;
@@ -596,12 +619,16 @@ impl<'a> NetworkFilter<'a> {
                             &mut opt_not_domains,
                         );
                     }
-                    NetworkFilterOption::To(domains) => {
-                        hash_pipe_delimited_domains(
-                            domains,
-                            &mut opt_to_domains,
-                            &mut opt_not_to_domains,
-                        );
+                    NetworkFilterOption::To(domains) => to_domains.extend(domains),
+                    // `denyallow=a|b` is `to=~a|~b`.
+                    NetworkFilterOption::Denyallow(domains) => {
+                        to_domains.extend(domains.into_iter().map(|(_, domain)| (false, domain)))
+                    }
+                    NetworkFilterOption::StrictFirstParty => {
+                        mask.set(NetworkFilterMask::STRICT_FIRST_PARTY, true)
+                    }
+                    NetworkFilterOption::StrictThirdParty => {
+                        mask.set(NetworkFilterMask::STRICT_THIRD_PARTY, true)
                     }
                     NetworkFilterOption::Badfilter => {
                         features_mask.set(NetworkFilterFeaturesMask::BAD_FILTER, true)
@@ -681,6 +708,10 @@ impl<'a> NetworkFilter<'a> {
                     }
                 }
             });
+        }
+
+        if !to_domains.is_empty() {
+            hash_pipe_delimited_domains(to_domains, &mut opt_to_domains, &mut opt_not_to_domains);
         }
 
         mask |= cpt_mask_positive;

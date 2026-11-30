@@ -851,6 +851,15 @@ impl<'a> NetworkFilter<'a> {
             return Err(NetworkFilterError::RemoveparamWithException);
         }
 
+        // `@@...$redirect-rule` without a resource disables every redirect for matching requests;
+        // a redirect directive needs a resource.
+        if features_mask.contains(NetworkFilterFeaturesMask::IS_REDIRECT)
+            && modifier_option.is_some_and(str::is_empty)
+            && !parsed.exception
+        {
+            return Err(NetworkFilterError::EmptyRedirection);
+        }
+
         // uBlock Origin would block main document `https://example.com` requests with all of the
         // following filters:
         // - ||example.com

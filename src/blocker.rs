@@ -226,42 +226,47 @@ impl Blocker {
             self.redirects()
                 .check_all(request, get_no_tags(), regex_manager.deref_mut());
 
-        // Extract the highest priority redirect directive.
-        // 1. Exceptions - can bail immediately if found
-        // 2. Find highest priority non-exception redirect
+        // Extract the highest priority redirect directive that no exception cancels.
+        // `@@...$redirect-rule` cancels them all; `@@...$redirect-rule=name` cancels those for that
+        // resource, whatever alias or priority either side uses.
         let redirect_resource = {
-            let mut exceptions = vec![];
+            let mut all_excepted = false;
+            let mut excepted = vec![];
             for redirect_filter in redirect_filters.iter() {
                 if redirect_filter.filter_mask.is_exception()
-                    && let Some(redirect) = redirect_filter.modifier_option.as_ref()
+                    && let Some(redirect) = redirect_filter.modifier_option.as_deref()
                 {
-                    exceptions.push(redirect);
+                    if redirect.is_empty() {
+                        all_excepted = true;
+                    } else {
+                        let resource = split_redirect_priority(redirect).0;
+                        excepted.push(
+                            resources
+                                .resource_name(resource)
+                                .unwrap_or_else(|| resource.to_string()),
+                        );
+                    }
                 }
             }
             let mut resource_and_priority = None;
             for redirect_filter in redirect_filters.iter() {
+                if all_excepted {
+                    break;
+                }
                 if !redirect_filter.filter_mask.is_exception()
                     && let Some(redirect) = redirect_filter.modifier_option.as_ref()
-                    && !exceptions.contains(&redirect)
                 {
-                    // parse redirect + priority
-                    let (resource, priority) =
-                        if let Some(idx) = find_char_reverse(b':', redirect.as_bytes()) {
-                            let priority_str = &redirect[idx + 1..];
-                            let resource = &redirect[..idx];
-                            if let Ok(priority) = priority_str.parse::<i32>() {
-                                (resource, priority)
-                            } else {
-                                (&redirect[..], 0)
-                            }
-                        } else {
-                            (&redirect[..], 0)
-                        };
-                    if let Some((_, p1)) = resource_and_priority {
-                        if priority > p1 {
-                            resource_and_priority = Some((resource, priority));
+                    let (resource, priority) = split_redirect_priority(redirect);
+                    if !excepted.is_empty() {
+                        let name = resources.resource_name(resource);
+                        if excepted
+                            .iter()
+                            .any(|e| e == name.as_deref().unwrap_or(resource))
+                        {
+                            continue;
                         }
-                    } else {
+                    }
+                    if resource_and_priority.is_none_or(|(_, p1)| priority > p1) {
                         resource_and_priority = Some((resource, priority));
                     }
                 }
@@ -528,6 +533,18 @@ impl Blocker {
     pub fn get_regex_debug_info(&self) -> crate::regex_manager::RegexDebugInfo {
         let regex_manager = self.borrow_regex_manager();
         regex_manager.get_debug_info()
+    }
+}
+
+/// Splits a redirect option value into its resource and its priority, `0` unless the value ends
+/// with `:priority`.
+fn split_redirect_priority(redirect: &str) -> (&str, i32) {
+    if let Some(idx) = find_char_reverse(b':', redirect.as_bytes())
+        && let Ok(priority) = redirect[idx + 1..].parse::<i32>()
+    {
+        (&redirect[..idx], priority)
+    } else {
+        (redirect, 0)
     }
 }
 

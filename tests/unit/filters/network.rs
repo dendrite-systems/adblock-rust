@@ -839,6 +839,34 @@ mod parse_tests {
     }
 
     #[test]
+    fn parses_redirect_rule_exception_without_value() {
+        // Disables every redirect for matching requests.
+        let filter = NetworkFilter::parse(
+            "@@||googletagmanager.com/gtm.js$script,redirect-rule,domain=rocketnews24.com",
+            true,
+            Default::default(),
+        )
+        .unwrap();
+        assert!(filter.is_exception());
+        assert!(filter.is_redirect());
+        assert!(!filter.also_block_redirect());
+        assert_eq!(filter.modifier_option, Some(""));
+
+        // A directive needs a resource.
+        for line in ["||foo.com$redirect-rule", "||foo.com$redirect-rule="] {
+            let filter = NetworkFilter::parse(line, true, Default::default());
+            assert_eq!(
+                filter.err(),
+                Some(NetworkFilterError::EmptyRedirection),
+                "{line}"
+            );
+        }
+        // `redirect` always blocks, so it needs a resource even in an exception.
+        let filter = NetworkFilter::parse("@@||foo.com$redirect", true, Default::default());
+        assert_eq!(filter.err(), Some(NetworkFilterError::EmptyRedirection));
+    }
+
+    #[test]
     fn parses_rewrite() {
         // `rewrite=X` must parse identically to `redirect=X`.
         {

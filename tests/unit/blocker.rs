@@ -196,6 +196,73 @@ mod blocker_tests {
     }
 
     #[test]
+    fn redirect_rule_exceptions_only_cancel_redirects() {
+        let filters = [
+            "||securepubads.g.doubleclick.net^",
+            "||securepubads.g.doubleclick.net/tag/js/gpt.js$script,redirect=googletagservices_gpt.js:5",
+            "||securepubads.g.doubleclick.net/tag/js/gpt.js$script,redirect-rule=noop.js",
+            "||google-analytics.com/analytics.js$script,redirect=google-analytics.com/analytics.js",
+            // Cancels the gpt.js stand-in only, written without the priority.
+            "@@||securepubads.g.doubleclick.net/tag/js/gpt.js$script,redirect-rule=googletagservices_gpt.js,domain=olx.pt",
+            // Cancels every stand-in.
+            "@@||securepubads.g.doubleclick.net/tag/js/gpt.js$script,redirect-rule,domain=howtogeek.com",
+            // Names the resource through its alias.
+            "@@||google-analytics.com/analytics.js$script,redirect-rule=google-analytics_analytics.js:5,domain=stern.de",
+        ];
+        let blocker = Blocker::new(filters);
+        let resource = |name: &str, aliases: &[&str]| Resource {
+            aliases: aliases.iter().map(|a| a.to_string()).collect(),
+            ..Resource::simple(
+                name,
+                crate::resources::MimeType::ApplicationJavascript,
+                name,
+            )
+        };
+        let resources = ResourceStorage::in_memory_from_resources([
+            resource("googletagservices_gpt.js", &[]),
+            resource("noop.js", &[]),
+            resource(
+                "google-analytics_analytics.js",
+                &["google-analytics.com/analytics.js"],
+            ),
+        ]);
+        let stand_in = |name: &str| {
+            Some(format!(
+                "data:application/javascript;base64,{}",
+                BASE64_STANDARD.encode(name)
+            ))
+        };
+        let check = |url: &str, source: &str| {
+            let request = Request::new(url, source, "script", "").unwrap();
+            blocker.check(&request, &resources)
+        };
+        let gpt = "https://securepubads.g.doubleclick.net/tag/js/gpt.js";
+        let analytics = "https://www.google-analytics.com/analytics.js";
+
+        let result = check(gpt, "https://www.example.com/");
+        assert!(result.should_block());
+        assert_eq!(result.redirect, stand_in("googletagservices_gpt.js"));
+
+        // The named exception cancels that stand-in; the next directive applies.
+        let result = check(gpt, "https://www.olx.pt/");
+        assert!(result.should_block());
+        assert_eq!(result.exception, None);
+        assert_eq!(result.redirect, stand_in("noop.js"));
+
+        // The exception without a resource cancels them all.
+        let result = check(gpt, "https://www.howtogeek.com/");
+        assert!(result.should_block());
+        assert_eq!(result.exception, None);
+        assert_eq!(result.redirect, None);
+
+        let result = check(analytics, "https://www.example.com/");
+        assert_eq!(result.redirect, stand_in("google-analytics_analytics.js"));
+        let result = check(analytics, "https://www.stern.de/");
+        assert!(result.should_block());
+        assert_eq!(result.redirect, None);
+    }
+
+    #[test]
     fn badfilter_does_not_match() {
         let filters = ["||foo.com$badfilter"];
         let url_results = [(
@@ -1492,9 +1559,9 @@ mod legacy_rule_parsing_tests {
     };
     // differences in counts explained by hashset size underreporting as detailed in the next two cases
     const EASY_PRIVACY: ListCounts = ListCounts {
-        filters: 55960 - 835, // total - exceptions
+        filters: 55961 - 836, // total - exceptions
         cosmetic_filters: 34,
-        exceptions: 835,
+        exceptions: 836,
         duplicates: 2,
     };
     // ublockUnbreak = { 4, 8, 0, 94 };
@@ -1579,8 +1646,11 @@ mod legacy_rule_parsing_tests {
         let map_size = |list: crate::network_filter_list::NetworkFilterList<'_>| {
             list.get_filter_map().total_size() + list.get_opt_domains_map().total_size()
         };
+        // `redirect-rule` exceptions are stored with the redirect directives.
         assert!(
-            map_size(blocker.exceptions()) + map_size(blocker.generic_hide())
+            map_size(blocker.exceptions())
+                + map_size(blocker.generic_hide())
+                + map_size(blocker.redirects())
                 >= expectation.exceptions,
             "Number of collected exceptions does not match expectation"
         );

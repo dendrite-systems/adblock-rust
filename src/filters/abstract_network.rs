@@ -234,13 +234,8 @@ fn parse_filter_options<'a>(
                 NetworkFilterOption::Redirect(value)
             }
             ("redirect-rule", true) => return Err(NetworkFilterError::NegatedRedirection),
-            ("redirect-rule", false) => {
-                if value.is_empty() {
-                    return Err(NetworkFilterError::EmptyRedirection);
-                }
-
-                NetworkFilterOption::RedirectRule(value)
-            }
+            // An empty value is only valid in an exception, which `NetworkFilter::parse` checks.
+            ("redirect-rule", false) => NetworkFilterOption::RedirectRule(value),
             ("csp", _) => {
                 NetworkFilterOption::Csp(if !value.is_empty() { Some(value) } else { None })
             }

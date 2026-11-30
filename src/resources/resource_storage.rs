@@ -390,6 +390,13 @@ impl ResourceStorage {
         }
     }
 
+    /// The name of the resource `resource_ident` refers to, following aliases.
+    pub(crate) fn resource_name(&self, resource_ident: &str) -> Option<String> {
+        self.backend
+            .get_resource(resource_ident)
+            .map(|resource| resource.name)
+    }
+
     /// Get a data-URL formatted resource appropriate for a `$redirect` response.
     pub fn get_redirect_resource(&self, resource_ident: &str) -> Option<String> {
         let resource = self.backend.get_resource(resource_ident);

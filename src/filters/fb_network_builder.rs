@@ -272,8 +272,9 @@ impl<'a, 'f> NetworkRulesBuilder<'a, 'f> {
                 builder,
             );
             // A `redirect-rule` filter is only a redirect directive. It must never block a request
-            // by itself, even with `important`, which only raises its priority.
-            if !filter.also_block_redirect() && !filter.is_exception() {
+            // by itself, even with `important`, which only raises its priority, and its exception
+            // only cancels redirects, never a block.
+            if !filter.also_block_redirect() {
                 return;
             }
         }

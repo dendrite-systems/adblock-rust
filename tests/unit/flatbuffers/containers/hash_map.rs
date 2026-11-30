@@ -49,6 +49,24 @@ mod tests {
     }
 
     #[test]
+    fn test_get_or_insert_when_table_grows() {
+        // The 3rd, 5th, 9th, ... new key grows the table.
+        let mut builder = HashMapBuilder::default();
+        let keys: Vec<String> = (0..100).map(|i| format!("k{i}")).collect();
+        for key in &keys {
+            builder
+                .get_or_insert(key.clone(), String::new())
+                .push_str(&format!("value of {key}"));
+        }
+        let data = serialize_builder(builder);
+        let map = load_map(&data);
+        assert_eq!(map.len(), keys.len());
+        for key in &keys {
+            assert_eq!(map.get(key).unwrap(), format!("value of {key}"));
+        }
+    }
+
+    #[test]
     fn test_empty_map() {
         let values = vec![];
         let data = serialize_map(values);

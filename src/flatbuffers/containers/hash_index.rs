@@ -144,16 +144,22 @@ impl<I: HashKey, V: Default + Clone> HashIndexBuilder<I, V> {
     pub fn insert(&mut self, key: I, value: V, allow_duplicates: bool) -> (usize, &mut V) {
         debug_assert!(!HashKey::is_empty(&key), "Key is empty");
 
-        let slot = find_slot(&key, self.capacity(), |slot| -> bool {
+        let mut slot = find_slot(&key, self.capacity(), |slot| -> bool {
             HashKey::is_empty(&self.indexes[slot])
                 || (self.indexes[slot] == key && !allow_duplicates)
         });
 
         if HashKey::is_empty(&self.indexes[slot]) {
+            // Grow before placing the key: growing moves every key, and the returned slot must be
+            // the one the key ends up in.
+            if self.maybe_increase_capacity(self.size + 1) {
+                slot = find_slot(&key, self.capacity(), |slot| -> bool {
+                    HashKey::is_empty(&self.indexes[slot])
+                });
+            }
             self.indexes[slot] = key;
             self.values[slot] = value;
             self.size += 1;
-            self.maybe_increase_capacity();
             (slot, &mut self.values[slot])
         } else {
             self.values[slot] = value;
@@ -176,10 +182,11 @@ impl<I: HashKey, V: Default + Clone> HashIndexBuilder<I, V> {
         new_value
     }
 
-    fn maybe_increase_capacity(&mut self) {
-        if self.size * 2 <= self.capacity() {
+    /// Grows the table if `size` keys would fill more than half of it. Returns whether it grew.
+    fn maybe_increase_capacity(&mut self, size: usize) -> bool {
+        if size * 2 <= self.capacity() {
             // Use 50% load factor.
-            return;
+            return false;
         }
 
         let new_capacity = (self.capacity() * 2).next_power_of_two();
@@ -197,6 +204,7 @@ impl<I: HashKey, V: Default + Clone> HashIndexBuilder<I, V> {
                 self.values[slot] = value;
             }
         }
+        true
     }
 
     pub fn consume(value: Self) -> (Vec<I>, Vec<V>) {

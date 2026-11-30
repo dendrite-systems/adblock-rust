@@ -271,6 +271,11 @@ impl<'a, 'f> NetworkRulesBuilder<'a, 'f> {
                 NetworkFilterListId::Redirects,
                 builder,
             );
+            // A `redirect-rule` filter is only a redirect directive. It must never block a request
+            // by itself, even with `important`, which only raises its priority.
+            if !filter.also_block_redirect() && !filter.is_exception() {
+                return;
+            }
         }
         type FilterId = NetworkFilterListId;
 
@@ -287,10 +292,8 @@ impl<'a, 'f> NetworkRulesBuilder<'a, 'f> {
         } else if filter.tag.is_some() && !filter.is_redirect() {
             // `tag` + `redirect` is unsupported for now.
             FilterId::TaggedFiltersAll
-        } else if (filter.is_redirect() && filter.also_block_redirect()) || !filter.is_redirect() {
-            FilterId::Filters
         } else {
-            return;
+            FilterId::Filters
         };
 
         self.add_filter_internal(filter, debug_data, list_id, builder);

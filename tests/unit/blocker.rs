@@ -157,6 +157,45 @@ mod blocker_tests {
     }
 
     #[test]
+    fn important_redirect_rule_does_not_block() {
+        let filters = [
+            "||rudaw.net/images/$image,1p,redirect-rule=1x1.gif,important",
+            "||rudaw.net/images/ads/$image",
+        ];
+        let blocker = Blocker::new_debug(filters);
+        let resources = ResourceStorage::in_memory_from_resources([Resource::simple(
+            "1x1.gif",
+            crate::resources::MimeType::ImageGif,
+            "gif",
+        )]);
+        let check = |url: &str| {
+            let request = Request::new(url, "https://www.rudaw.net/", "image", "").unwrap();
+            blocker.check(&request, &resources)
+        };
+
+        // Only a redirect directive matches: the image loads.
+        let result = check("https://www.rudaw.net/images/news/photo.jpg");
+        assert!(!result.should_block());
+        assert!(!result.important);
+        assert_eq!(result.filter, None);
+
+        // Another filter blocks it: the directive supplies the stand-in.
+        let result = check("https://www.rudaw.net/images/ads/banner.jpg");
+        assert!(result.should_block());
+        assert_eq!(
+            result.filter.map(|f| f.to_string()),
+            Some("0:1: ||rudaw.net/images/ads/$image".to_string())
+        );
+        assert_eq!(
+            result.redirect,
+            Some(format!(
+                "data:image/gif;base64,{}",
+                BASE64_STANDARD.encode("gif")
+            ))
+        );
+    }
+
+    #[test]
     fn badfilter_does_not_match() {
         let filters = ["||foo.com$badfilter"];
         let url_results = [(

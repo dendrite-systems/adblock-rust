@@ -776,6 +776,18 @@ mod filterset_tests {
     }
 
     #[test]
+    fn element_hiding_exceptions() {
+        for (rule, failure) in [
+            ("@@||example.com^$shide", "NetworkSpecifichideUnsupported"),
+            ("@@||example.com^$ehide", "NetworkGenerichideUnsupported"),
+        ] {
+            let filter = crate::lists::parse_filter(rule, true, Default::default()).unwrap();
+            let error = crate::content_blocking::CbRuleEquivalent::try_from(filter).err();
+            assert_eq!(format!("{error:?}"), format!("Some({failure})"));
+        }
+    }
+
+    #[test]
     fn generic_unhide() -> Result<(), ()> {
         let mut set = FilterSet::new(true);
         set.add_filters(

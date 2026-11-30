@@ -193,6 +193,9 @@ pub enum CbRuleCreationFailure {
     NetworkRedirectUnsupported,
     /// Network rules with generichide options cannot be supported in content blocking syntax.
     NetworkGenerichideUnsupported,
+    /// Network rules with specifichide or elemhide options cannot be supported in content
+    /// blocking syntax.
+    NetworkSpecifichideUnsupported,
     /// Network rules with badfilter options cannot be supported in content blocking syntax.
     NetworkBadFilterUnsupported,
     /// Network rules with csp options cannot be supported in content blocking syntax.
@@ -318,6 +321,9 @@ impl TryFrom<NetworkFilter<'_>> for CbRuleEquivalent {
             }
             if v.is_generic_hide() {
                 return Err(CbRuleCreationFailure::NetworkGenerichideUnsupported);
+            }
+            if v.is_specific_hide() {
+                return Err(CbRuleCreationFailure::NetworkSpecifichideUnsupported);
             }
             debug_assert!(
                 !v.features_mask

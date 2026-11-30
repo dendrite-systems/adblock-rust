@@ -90,15 +90,15 @@ mod cosmetic_cache_tests {
         ]);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "test.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false, false);
         expected.exceptions.insert(".item".into());
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false, false);
         expected.exceptions.insert(".item2".into());
         assert_eq!(out, expected);
     }
@@ -108,15 +108,15 @@ mod cosmetic_cache_tests {
         let cfcache = CosmeticFilterCache::from_rules(vec!["example.com,~sub.example.com##.item"]);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "test.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false, false);
         expected.hide_selectors.insert(".item".to_owned());
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         expected.exceptions.insert(".item".into());
         assert_eq!(out, expected);
@@ -133,18 +133,20 @@ mod cosmetic_cache_tests {
         ]);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false, false);
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a1.sub.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "a1.sub.example.com", false, false);
         expected.hide_selectors.insert(".element".to_owned());
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false, false);
         expected.hide_selectors.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter::from_css(
@@ -155,7 +157,8 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a2.sub.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "a2.sub.example.com", false, false);
         expected.procedural_actions.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter::from_css(
@@ -166,7 +169,7 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a3.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "a3.example.com", false, false);
         expected.procedural_actions.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter::from_css(
@@ -218,23 +221,24 @@ mod cosmetic_cache_tests {
             ),
         ]);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false, false);
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false, false);
         expected.injected_script =
             "try {\nset-constant.js, atob, trueFunc\n} catch ( e ) { }\n".to_owned();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "cosmetic.net", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "cosmetic.net", false, false);
         expected.injected_script = "try {\nnowebrtc.js\n} catch ( e ) { }\n".to_owned();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "g.cosmetic.net", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "g.cosmetic.net", false, false);
         expected.injected_script = "try {\nnowebrtc.js\n} catch ( e ) { }\ntry {\nwindow.open-defuser.js\n} catch ( e ) { }\n".to_owned();
         // order is non-deterministic
         if out != expected {
@@ -242,11 +246,11 @@ mod cosmetic_cache_tests {
             assert_eq!(out, expected);
         }
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "c.g.cosmetic.net", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "c.g.cosmetic.net", false, false);
         expected.injected_script = "try {\nwindow.open-defuser.js\n} catch ( e ) { }\n".to_owned();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "d.g.cosmetic.net", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "d.g.cosmetic.net", false, false);
         expected.injected_script = "".to_owned();
         assert_eq!(out, expected);
     }
@@ -262,18 +266,20 @@ mod cosmetic_cache_tests {
         ]);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false, false);
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a1.sub.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "a1.sub.example.com", false, false);
         expected.hide_selectors.insert(".element".to_owned());
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false, false);
         expected.hide_selectors.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -284,11 +290,12 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a2.sub.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "a2.sub.example.com", false, false);
         expected.procedural_actions.clear();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a3.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "a3.example.com", false, false);
         expected.procedural_actions.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -308,7 +315,7 @@ mod cosmetic_cache_tests {
         ]);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -319,7 +326,7 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "chip.de", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "chip.de", false, false);
         expected.procedural_actions.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -344,18 +351,20 @@ mod cosmetic_cache_tests {
         ]);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false, false);
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a1.sub.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "a1.sub.example.com", false, false);
         expected.hide_selectors.insert(".element".to_owned());
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false, false);
         expected.hide_selectors.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -366,7 +375,8 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a2.sub.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "a2.sub.example.com", false, false);
         expected.procedural_actions.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -377,7 +387,7 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a3.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "a3.example.com", false, false);
         expected.procedural_actions.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -407,18 +417,20 @@ mod cosmetic_cache_tests {
         ]);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.example.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "sub.test.example.com", false, false);
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a1.sub.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "a1.sub.example.com", false, false);
         expected.hide_selectors.insert(".element".to_owned());
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.example.com", false, false);
         expected.hide_selectors.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -429,7 +441,8 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a2.sub.example.com", false);
+        let out =
+            cfcache.hostname_cosmetic_resources(&resources, "a2.sub.example.com", false, false);
         expected.procedural_actions.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -440,7 +453,7 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, expected);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "a3.example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "a3.example.com", false, false);
         expected.procedural_actions.clear();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -470,7 +483,7 @@ mod cosmetic_cache_tests {
         ]);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false, false);
         let mut expected = UrlSpecificResources::empty();
         expected.procedural_actions.insert(
             serde_json::to_string(&ProceduralOrActionFilter {
@@ -589,7 +602,7 @@ mod cosmetic_cache_tests {
         let cfcache = CosmeticFilterCache::from_rules(rules);
         let resources = ResourceStorage::default();
         let exceptions = cfcache
-            .hostname_cosmetic_resources(&resources, "example.co.uk", false)
+            .hostname_cosmetic_resources(&resources, "example.co.uk", false, false)
             .exceptions;
 
         let out = cfcache.hidden_class_id_selectors(["a-class"], EMPTY, &exceptions);
@@ -610,7 +623,7 @@ mod cosmetic_cache_tests {
         assert_eq!(out, ["#test-element"]);
 
         let exceptions = cfcache
-            .hostname_cosmetic_resources(&resources, "a1.test.com", false)
+            .hostname_cosmetic_resources(&resources, "a1.test.com", false, false)
             .exceptions;
 
         let out = cfcache.hidden_class_id_selectors(["a-class"], EMPTY, &exceptions);
@@ -645,7 +658,7 @@ mod cosmetic_cache_tests {
         let resources = ResourceStorage::default();
 
         let hide_selectors = cfcache
-            .hostname_cosmetic_resources(&resources, "test.com", false)
+            .hostname_cosmetic_resources(&resources, "test.com", false, false)
             .hide_selectors;
         let mut expected_hides = HashSet::new();
         expected_hides.insert("a[href=\"bad.com\"]".to_owned());
@@ -654,7 +667,7 @@ mod cosmetic_cache_tests {
         assert_eq!(hide_selectors, expected_hides);
 
         let hide_selectors = cfcache
-            .hostname_cosmetic_resources(&resources, "example.com", false)
+            .hostname_cosmetic_resources(&resources, "example.com", false, false)
             .hide_selectors;
         let mut expected_hides = HashSet::new();
         expected_hides.insert("a[href=\"bad.com\"]".to_owned());
@@ -687,7 +700,7 @@ mod cosmetic_cache_tests {
         let cfcache = CosmeticFilterCache::from_rules(rules);
         let resources = ResourceStorage::default();
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "test.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "test.com", false, false);
         let mut expected_hides = HashSet::new();
         expected_hides.insert("a[href=\"bad.com\"]".to_owned());
         if !cfg!(feature = "css-validation") {
@@ -703,7 +716,7 @@ mod cosmetic_cache_tests {
         );
         assert_eq!(out, [".a-class .with .children", ".site-unhide"]);
 
-        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false);
+        let out = cfcache.hostname_cosmetic_resources(&resources, "example.com", false, false);
         expected_hides.insert(".specific".to_owned());
         assert_eq!(out.hide_selectors, expected_hides);
         let out = cfcache.hidden_class_id_selectors(["site-unhide"], EMPTY, &out.exceptions);
@@ -731,7 +744,7 @@ mod cosmetic_cache_tests {
         }]);
 
         let injected_script = cfcache
-            .hostname_cosmetic_resources(&resources, "antonok.toolforge.org", false)
+            .hostname_cosmetic_resources(&resources, "antonok.toolforge.org", false, false)
             .injected_script;
         assert_eq!(
             injected_script,
@@ -739,7 +752,7 @@ mod cosmetic_cache_tests {
         );
 
         let hide_selectors = cfcache
-            .hostname_cosmetic_resources(&resources, "antonok.github.io", false)
+            .hostname_cosmetic_resources(&resources, "antonok.github.io", false, false)
             .hide_selectors;
         let mut expected_hides = HashSet::new();
         expected_hides.insert("div.adToBlock".to_owned());

@@ -200,7 +200,7 @@ mod tests {
     fn deserialization_generate_simple() {
         let mut engine = Engine::new_with_list_text("ad-banner");
         let data = engine.serialize().to_vec();
-        const EXPECTED_HASH: u64 = 12118781176882813401;
+        const EXPECTED_HASH: u64 = 8321787655374998258;
         assert_eq!(
             hash_without_header(&data),
             EXPECTED_HASH,
@@ -215,7 +215,7 @@ mod tests {
         let mut engine = Engine::new_with_list_text("ad-banner$tag=abc");
         engine.use_tags(&["abc"]);
         let data = engine.serialize().to_vec();
-        const EXPECTED_HASH: u64 = 9882893794091536255;
+        const EXPECTED_HASH: u64 = 6102421615029898065;
         assert_eq!(
             hash_without_header(&data),
             EXPECTED_HASH,
@@ -271,13 +271,13 @@ mod tests {
                 debug_info.source_info[0].homepage,
                 Some("https://github.com/uBlockOrigin/uAssets".to_string())
             );
-            assert_eq!(debug_info.source_info[0].network_filter_count, 124261);
+            assert_eq!(debug_info.source_info[0].network_filter_count, 124265);
             assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42852);
         }
         let expected_hash: u64 = if cfg!(feature = "css-validation") {
-            14852753018850544365
+            8300867396724886582
         } else {
-            9089764971317786138
+            1618631553544215219
         };
 
         assert_eq!(
@@ -572,6 +572,70 @@ mod tests {
                 );
                 assert_eq!(result.generichide, expected_generichide);
             });
+    }
+
+    #[test]
+    fn specifichide_and_elemhide() {
+        use crate::resources::{MimeType, ResourceType};
+
+        let sites = "ehide.com,shide.com,plain.com";
+        let filters = [
+            "##a[href=\"generic.com\"]".to_owned(),
+            "##div[data-generic]".to_owned(),
+            "##.generic".to_owned(),
+            format!("{sites}##.specific"),
+            format!("{sites}##.styled:style(color: red)"),
+            format!("{sites}##.removed:remove()"),
+            format!("{sites}##+js(record, ran)"),
+            // A site's exceptions still apply to generic rules.
+            "shide.com#@#div[data-generic]".to_owned(),
+            "@@||ehide.com^$ehide".to_owned(),
+            "@@||shide.com^$shide".to_owned(),
+        ]
+        .join("\n");
+        let mut engine = Engine::new_with_list_text(filters);
+        // The `$specifichide` exceptions survive serialization.
+        let data = engine.serialize();
+        engine.deserialize(&data).unwrap();
+        engine.use_resources([Resource {
+            name: "record.js".into(),
+            aliases: vec![],
+            kind: ResourceType::Mime(MimeType::ApplicationJavascript),
+            content: BASE64_STANDARD.encode("function record(...args) {}"),
+            dependencies: vec![],
+            permission: Default::default(),
+        }]);
+        let set = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        let generic = ["a[href=\"generic.com\"]", "div[data-generic]"];
+
+        let plain = engine.url_cosmetic_resources("https://plain.com");
+        assert_eq!(
+            plain.hide_selectors,
+            set(&[generic[0], generic[1], ".specific"])
+        );
+        assert_eq!(plain.procedural_actions.len(), 2);
+        assert!(!plain.generichide);
+        assert!(plain.injected_script.contains(r#"record("ran")"#));
+
+        // Generic rules, less the site's exceptions; no site-specific hiding or actions.
+        let shide = engine.url_cosmetic_resources("https://shide.com");
+        assert_eq!(shide.hide_selectors, set(&[generic[0]]));
+        assert_eq!(shide.exceptions, set(&[generic[1]]));
+        assert!(shide.procedural_actions.is_empty());
+        assert!(!shide.generichide);
+        assert_eq!(
+            engine.hidden_class_id_selectors(["generic"], [] as [&str; 0], &shide.exceptions),
+            [".generic"]
+        );
+        // Scriptlets are not cosmetic filters.
+        assert_eq!(shide.injected_script, plain.injected_script);
+
+        // No cosmetic filtering at all.
+        let ehide = engine.url_cosmetic_resources("https://ehide.com");
+        assert!(ehide.hide_selectors.is_empty());
+        assert!(ehide.procedural_actions.is_empty());
+        assert!(ehide.generichide);
+        assert_eq!(ehide.injected_script, plain.injected_script);
     }
 
     #[test]

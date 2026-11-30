@@ -27,7 +27,8 @@ pub(crate) enum NetworkFilterListId {
     Filters = 5,
     GenericHide = 6,
     TaggedFiltersAll = 7,
-    Size = 8,
+    SpecificHide = 8,
+    Size = 9,
 }
 
 struct NetworkFilterFlatEntry<'a> {
@@ -261,6 +262,19 @@ impl<'a, 'f> NetworkRulesBuilder<'a, 'f> {
         // to preserve existing matching behavior.
         if filter.has_to_option() {
             return;
+        }
+
+        // `$elemhide` is both `$specifichide` and `$generichide`.
+        if filter.is_specific_hide() {
+            self.add_filter_internal(
+                filter.clone(),
+                debug_data.clone(),
+                NetworkFilterListId::SpecificHide,
+                builder,
+            );
+            if !filter.is_generic_hide() {
+                return;
+            }
         }
 
         // Redirects are independent of blocking behavior.

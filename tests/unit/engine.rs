@@ -272,12 +272,12 @@ mod tests {
                 Some("https://github.com/uBlockOrigin/uAssets".to_string())
             );
             assert_eq!(debug_info.source_info[0].network_filter_count, 124265);
-            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42852);
+            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42856);
         }
         let expected_hash: u64 = if cfg!(feature = "css-validation") {
-            8300867396724886582
+            5489083132314260547
         } else {
-            1618631553544215219
+            2739116258494375190
         };
 
         assert_eq!(

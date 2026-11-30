@@ -649,6 +649,35 @@ mod parse_tests {
     }
 
     #[test]
+    fn remove_attr_and_class_regex() {
+        check_parse_result(
+            "bombuj.*###players a[href]:remove-attr(/href|target/)",
+            CosmeticFilterBreakdown {
+                entities: sort_hash_domains(vec!["bombuj"]),
+                selector: SelectorType::PlainCss("#players a[href]".to_string()),
+                action: Some(CosmeticFilterAction::RemoveAttr("/href|target/".into())),
+                ..Default::default()
+            },
+        );
+        check_parse_result(
+            "anisearch.*###screenshots a[href]:remove-class(/ad/i)",
+            CosmeticFilterBreakdown {
+                entities: sort_hash_domains(vec!["anisearch"]),
+                selector: SelectorType::PlainCss("#screenshots a[href]".to_string()),
+                action: Some(CosmeticFilterAction::RemoveClass("/ad/i".into())),
+                ..Default::default()
+            },
+        );
+        // Not a regex literal.
+        assert!(parse_cf("example.com##div:remove-attr(/)").is_err());
+        assert!(parse_cf("example.com##div:remove-attr(//)").is_err());
+        assert!(parse_cf("example.com##div:remove-attr(/data-x)").is_err());
+        assert!(parse_cf("example.com##div:remove-class(/ad/x)").is_err());
+        // Quoted arguments are still unsupported.
+        assert!(parse_cf(r#"example.com##div:remove-attr("data-x")"#).is_err());
+    }
+
+    #[test]
     fn unicode() {
         check_parse_result(
             "###неделя",

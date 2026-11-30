@@ -24,6 +24,8 @@ pub enum CosmeticFilterError {
     InvalidCssStyle,
     #[error("invalid css selector")]
     InvalidCssSelector,
+    /// No longer returned: a generic exception (`#@#selector`) turns the generic rule with the
+    /// same selector off on every site.
     #[error("generic unhide")]
     GenericUnhide,
     #[error("generic script inject")]
@@ -62,13 +64,15 @@ pub enum CosmeticFilterAction {
     Style(String),
     /// Rules with a remove attribute action, e.g. `example.com##.ad:remove-attr(onclick)`.
     ///
-    /// Argument is the name of an HTML attribute.
+    /// Argument is the name of an HTML attribute, or a regex literal such as `/^on[a-z]+/`
+    /// matching attribute names.
     ///
     /// The attribute should be removed from matching elements in the DOM.
     RemoveAttr(String),
     /// Rules with a remove class action, e.g. `example.com##.ad:remove-class(advert)`.
     ///
-    /// The parameter is the name of a CSS class.
+    /// The parameter is the name of a CSS class, or a regex literal such as `/^ad-/i` matching
+    /// class names.
     ///
     /// The class should be removed from matching elements in the DOM.
     RemoveClass(String),
@@ -83,21 +87,33 @@ impl CosmeticFilterAction {
     }
 
     fn new_remove_attr(attr: &str) -> Result<Self, CosmeticFilterError> {
-        Self::forbid_regex_or_quoted_args(attr)?;
+        Self::forbid_unsupported_args(attr)?;
         Ok(CosmeticFilterAction::RemoveAttr(attr.to_string()))
     }
 
     fn new_remove_class(class: &str) -> Result<Self, CosmeticFilterError> {
-        Self::forbid_regex_or_quoted_args(class)?;
+        Self::forbid_unsupported_args(class)?;
         Ok(CosmeticFilterAction::RemoveClass(class.to_string()))
     }
 
-    /// Regex and quoted args aren't supported yet
-    fn forbid_regex_or_quoted_args(arg: &str) -> Result<(), CosmeticFilterError> {
-        if arg.starts_with('/') || arg.starts_with('\"') || arg.starts_with('\'') {
+    /// Quoted args aren't supported yet. A regex literal, `/pattern/flags`, is passed on as
+    /// written.
+    fn forbid_unsupported_args(arg: &str) -> Result<(), CosmeticFilterError> {
+        if arg.starts_with('/') && !Self::is_regex_literal(arg) {
+            return Err(CosmeticFilterError::UnsupportedSyntax);
+        }
+        if arg.starts_with('\"') || arg.starts_with('\'') {
             return Err(CosmeticFilterError::UnsupportedSyntax);
         }
         Ok(())
+    }
+
+    /// Whether `arg` is `/pattern/` followed by JavaScript regex flags.
+    fn is_regex_literal(arg: &str) -> bool {
+        match arg.rfind('/') {
+            Some(end) if end > 1 => arg[end + 1..].bytes().all(|b| b"dgimsuvy".contains(&b)),
+            _ => false,
+        }
     }
 }
 
@@ -434,9 +450,6 @@ impl CosmeticFilter {
             let mut between_sharps = &line[after_sharp_index..second_sharp_index];
             if between_sharps.starts_with('@') {
                 // Exception marker will always come first.
-                if sharp_index == 0 {
-                    return Err(CosmeticFilterError::GenericUnhide);
-                }
                 mask |= CosmeticFilterMask::UNHIDE;
                 between_sharps = &between_sharps[1..];
             }

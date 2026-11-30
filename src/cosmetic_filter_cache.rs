@@ -230,11 +230,15 @@ impl CosmeticFilterCache {
     /// id selector, like `div[class*="Ads"]`), or any rule that is only applicable to a particular
     /// hostname or set of hostnames (like `example.com##.a-class`). The first category is always
     /// injected into every page, and makes up a relatively small number of rules in practice.
+    ///
+    /// With `specifichide`, rules that hide or act on elements of particular sites are left out.
+    /// Their exceptions still apply to generic rules, and scriptlets are still injected.
     pub fn hostname_cosmetic_resources(
         &self,
         resources: &ResourceStorage,
         hostname: &str,
         generichide: bool,
+        specifichide: bool,
     ) -> UrlSpecificResources {
         let domain_str = {
             let (start, end) = crate::url_parser::get_host_domain(hostname);
@@ -271,7 +275,7 @@ impl CosmeticFilterCache {
 
         for hash in hashes.iter() {
             // Handle top-level hide selectors
-            if let Some(hide_iterator) = hostname_hide_view.get(**hash) {
+            if let Some(hide_iterator) = hostname_hide_view.get(**hash).filter(|_| !specifichide) {
                 for hide_selector in hide_iterator {
                     if !exceptions.contains(hide_selector) {
                         specific_hide_selectors.insert(hide_selector.to_owned());
@@ -293,7 +297,9 @@ impl CosmeticFilterCache {
             // Handle remaining rule types from HostnameSpecificRules
             if let Some(hostname_rules) = hostname_rules_view.get(**hash) {
                 // Process procedural actions
-                if let Some(procedural_actions_rules) = hostname_rules.procedural_action() {
+                if let Some(procedural_actions_rules) =
+                    hostname_rules.procedural_action().filter(|_| !specifichide)
+                {
                     for action in procedural_actions_rules.iter() {
                         procedural_actions.insert(action.to_owned());
                     }

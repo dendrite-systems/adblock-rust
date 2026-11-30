@@ -193,6 +193,9 @@ pub enum CbRuleCreationFailure {
     NetworkRedirectUnsupported,
     /// Network rules with generichide options cannot be supported in content blocking syntax.
     NetworkGenerichideUnsupported,
+    /// Network rules with specifichide or elemhide options cannot be supported in content
+    /// blocking syntax.
+    NetworkSpecifichideUnsupported,
     /// Network rules with badfilter options cannot be supported in content blocking syntax.
     NetworkBadFilterUnsupported,
     /// Network rules with csp options cannot be supported in content blocking syntax.
@@ -228,6 +231,10 @@ pub enum CbRuleCreationFailure {
     FromNotSupported,
     /// Content blocking rules cannot support procedural cosmetic filter operators.
     ProceduralCosmeticFiltersUnsupported,
+    /// A generic cosmetic exception (`#@#selector`) has no rule of its own in content blocking
+    /// syntax. [`crate::lists::FilterSet::into_content_blocking`] applies it by leaving out the
+    /// generic hiding rules it turns off.
+    CosmeticGenericUnhideUnsupported,
 }
 
 impl TryFrom<ParsedLine<'_>> for CbRuleEquivalent {
@@ -314,6 +321,9 @@ impl TryFrom<NetworkFilter<'_>> for CbRuleEquivalent {
             }
             if v.is_generic_hide() {
                 return Err(CbRuleCreationFailure::NetworkGenerichideUnsupported);
+            }
+            if v.is_specific_hide() {
+                return Err(CbRuleCreationFailure::NetworkSpecifichideUnsupported);
             }
             debug_assert!(
                 !v.features_mask
@@ -619,6 +629,9 @@ impl TryFrom<CosmeticFilter> for CbRule {
         }
         if v.mask.contains(CosmeticFilterMask::SCRIPT_INJECT) {
             return Err(CbRuleCreationFailure::ScriptletInjectionsNotSupported);
+        }
+        if v.mask.contains(CosmeticFilterMask::UNHIDE) && !v.has_hostname_constraint() {
+            return Err(CbRuleCreationFailure::CosmeticGenericUnhideUnsupported);
         }
 
         if let Some(raw_line) = v.raw_line.as_deref() {

@@ -92,6 +92,8 @@ pub(crate) enum NetworkFilterOption<'a> {
     Csp(Option<&'a str>),
     Removeparam(&'a str),
     Generichide,
+    Elemhide,
+    Specifichide,
     Document,
     Image(bool),
     Media(bool),
@@ -271,6 +273,8 @@ fn parse_filter_options<'a>(
                 return Err(NetworkFilterError::NegatedGenericHide);
             }
             ("generichide", false) | ("ghide", false) => NetworkFilterOption::Generichide,
+            ("elemhide", false) | ("ehide", false) => NetworkFilterOption::Elemhide,
+            ("specifichide", false) | ("shide", false) => NetworkFilterOption::Specifichide,
             ("document", true) | ("doc", true) => return Err(NetworkFilterError::NegatedDocument),
             ("document", false) | ("doc", false) => NetworkFilterOption::Document,
             ("image", negated) => NetworkFilterOption::Image(!negated),

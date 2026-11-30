@@ -139,6 +139,10 @@ impl Blocker {
         self.get_list(NetworkFilterListId::GenericHide)
     }
 
+    pub(crate) fn specific_hide(&self) -> NetworkFilterList<'_> {
+        self.get_list(NetworkFilterListId::SpecificHide)
+    }
+
     pub(crate) fn tagged_filters_all(&self) -> NetworkFilterList<'_> {
         self.get_list(NetworkFilterListId::TaggedFiltersAll)
     }
@@ -161,6 +165,15 @@ impl Blocker {
     pub fn check_generic_hide(&self, hostname_request: &Request) -> bool {
         let mut regex_manager = self.borrow_regex_manager();
         self.generic_hide()
+            .check(hostname_request, &HashSet::new(), &mut regex_manager)
+            .is_some()
+    }
+
+    /// Whether a `$specifichide` or `$elemhide` exception turns off site-specific cosmetic
+    /// filtering for the page.
+    pub fn check_specific_hide(&self, hostname_request: &Request) -> bool {
+        let mut regex_manager = self.borrow_regex_manager();
+        self.specific_hide()
             .check(hostname_request, &HashSet::new(), &mut regex_manager)
             .is_some()
     }

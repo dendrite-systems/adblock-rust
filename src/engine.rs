@@ -386,10 +386,12 @@ impl Engine {
         };
 
         let generichide = self.blocker.check_generic_hide(&request);
+        let specifichide = self.blocker.check_specific_hide(&request);
         self.cosmetic_cache.hostname_cosmetic_resources(
             &self.resources,
             &request.hostname,
             generichide,
+            specifichide,
         )
     }
 

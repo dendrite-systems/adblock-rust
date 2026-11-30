@@ -1292,6 +1292,49 @@ mod parse_tests {
     }
 
     #[test]
+    fn parses_element_hiding_exceptions() {
+        for (text, generic) in [
+            ("@@||foo.com^$elemhide", true),
+            ("@@||foo.com^$ehide", true),
+            ("@@||foo.com^$specifichide", false),
+            ("@@||foo.com^$shide", false),
+            ("@@||foo.com^$shide,ghide", true),
+        ] {
+            let filter = NetworkFilter::parse(text, true, Default::default()).unwrap();
+            assert!(filter.is_exception(), "{text}");
+            assert!(filter.is_specific_hide(), "{text}");
+            assert_eq!(filter.is_generic_hide(), generic, "{text}");
+        }
+        assert!(
+            !NetworkFilter::parse("@@||foo.com^$ghide", true, Default::default())
+                .unwrap()
+                .is_specific_hide()
+        );
+
+        let error = |text| NetworkFilter::parse(text, true, Default::default()).err();
+        assert_eq!(
+            error("||foo.com^$shide"),
+            Some(NetworkFilterError::SpecificHideWithoutException)
+        );
+        assert_eq!(
+            error("||foo.com^$ehide"),
+            Some(NetworkFilterError::GenericHideWithoutException)
+        );
+        assert_eq!(
+            error("@@||foo.com^$~shide"),
+            Some(NetworkFilterError::UnrecognisedOption)
+        );
+        assert_eq!(
+            error("@@||foo.com^$~elemhide"),
+            Some(NetworkFilterError::UnrecognisedOption)
+        );
+        assert_eq!(
+            error("@@||foo.com^$specifichide,method=get"),
+            Some(NetworkFilterError::MethodWithGenerichide)
+        );
+    }
+
+    #[test]
     fn parses_generic_hide() {
         {
             let filter = NetworkFilter::parse("||foo.com$generichide", true, Default::default());

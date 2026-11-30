@@ -120,6 +120,39 @@ mod parse_tests {
         );
     }
 
+    #[test]
+    fn generic_unhide() {
+        check_parse_result(
+            "#@#.selector",
+            CosmeticFilterBreakdown {
+                selector: SelectorType::PlainCss(".selector".to_string()),
+                unhide: true,
+                ..Default::default()
+            },
+        );
+        check_parse_result(
+            r#"#@#[id^="div-gpt-ad"]"#,
+            CosmeticFilterBreakdown {
+                selector: SelectorType::PlainCss(r#"[id^="div-gpt-ad"]"#.to_string()),
+                unhide: true,
+                ..Default::default()
+            },
+        );
+        // Scriptlet and action exceptions still need a site.
+        assert_eq!(
+            parse_cf("#@#+js(nowebrtc.js)").err(),
+            Some(CosmeticFilterError::GenericScriptInject)
+        );
+        assert_eq!(
+            parse_cf("#@#.selector:style(color: red)").err(),
+            Some(CosmeticFilterError::GenericAction)
+        );
+        assert_eq!(
+            parse_cf("#@#.selector:remove()").err(),
+            Some(CosmeticFilterError::GenericAction)
+        );
+    }
+
     /// Produces a sorted vec of the hashes of all the given domains.
     ///
     /// For convenience, the return value is wrapped in a `Some()` to be consumed by a
@@ -613,6 +646,35 @@ mod parse_tests {
                 ..Default::default()
             },
         );
+    }
+
+    #[test]
+    fn remove_attr_and_class_regex() {
+        check_parse_result(
+            "bombuj.*###players a[href]:remove-attr(/href|target/)",
+            CosmeticFilterBreakdown {
+                entities: sort_hash_domains(vec!["bombuj"]),
+                selector: SelectorType::PlainCss("#players a[href]".to_string()),
+                action: Some(CosmeticFilterAction::RemoveAttr("/href|target/".into())),
+                ..Default::default()
+            },
+        );
+        check_parse_result(
+            "anisearch.*###screenshots a[href]:remove-class(/ad/i)",
+            CosmeticFilterBreakdown {
+                entities: sort_hash_domains(vec!["anisearch"]),
+                selector: SelectorType::PlainCss("#screenshots a[href]".to_string()),
+                action: Some(CosmeticFilterAction::RemoveClass("/ad/i".into())),
+                ..Default::default()
+            },
+        );
+        // Not a regex literal.
+        assert!(parse_cf("example.com##div:remove-attr(/)").is_err());
+        assert!(parse_cf("example.com##div:remove-attr(//)").is_err());
+        assert!(parse_cf("example.com##div:remove-attr(/data-x)").is_err());
+        assert!(parse_cf("example.com##div:remove-class(/ad/x)").is_err());
+        // Quoted arguments are still unsupported.
+        assert!(parse_cf(r#"example.com##div:remove-attr("data-x")"#).is_err());
     }
 
     #[test]

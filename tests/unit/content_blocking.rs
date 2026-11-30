@@ -776,6 +776,49 @@ mod filterset_tests {
     }
 
     #[test]
+    fn element_hiding_exceptions() {
+        for (rule, failure) in [
+            ("@@||example.com^$shide", "NetworkSpecifichideUnsupported"),
+            ("@@||example.com^$ehide", "NetworkGenerichideUnsupported"),
+        ] {
+            let filter = crate::lists::parse_filter(rule, true, Default::default()).unwrap();
+            let error = crate::content_blocking::CbRuleEquivalent::try_from(filter).err();
+            assert_eq!(format!("{error:?}"), format!("Some({failure})"));
+        }
+    }
+
+    #[test]
+    fn generic_unhide() -> Result<(), ()> {
+        let mut set = FilterSet::new(true);
+        set.add_filters(
+            [
+                "##.ad-640x480",
+                "~example.com##.ad-banner",
+                "##p.sponsored",
+                "example.com##.site-ad",
+            ],
+            Default::default(),
+        );
+        set.add_filters(
+            ["#@#.ad-640x480", "#@#.ad-banner", "#@#.site-ad"],
+            Default::default(),
+        );
+
+        let (cb_rules, used_rules) = set.into_content_blocking()?;
+        assert_eq!(used_rules, ["##p.sponsored", "example.com##.site-ad"]);
+        assert_eq!(cb_rules.len(), 2);
+
+        let filter = crate::lists::parse_filter("#@#.ad-640x480", true, Default::default())
+            .expect("generic exception should parse");
+        assert!(matches!(
+            crate::content_blocking::CbRuleEquivalent::try_from(filter),
+            Err(crate::content_blocking::CbRuleCreationFailure::CosmeticGenericUnhideUnsupported)
+        ));
+
+        Ok(())
+    }
+
+    #[test]
     fn ignore_unsupported_rules() -> Result<(), ()> {
         let mut set = FilterSet::new(true);
         set.add_filters(FILTER_LIST, Default::default());

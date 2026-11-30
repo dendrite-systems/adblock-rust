@@ -622,6 +622,26 @@ fn normalize_arg(arg: &str, separator: char) -> String {
     output
 }
 
+/// Splits off an argument enclosed in quotes (`"..."`, `'...'` or `` `...` ``) that a comma or the
+/// end follows. Returns the argument, whether it has escaped characters, and what follows the
+/// comma.
+fn split_quoted_arg(args: &str) -> Option<(&str, bool, &str)> {
+    let qc = args
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '"' | '\'' | '`'))?;
+    let inner = &args[1..];
+    let (i, needs_transform) = index_next_unescaped_separator(inner, qc);
+    let i = i?;
+    let rest = inner[i + 1..].trim_start();
+    let rest = match rest.strip_prefix(',') {
+        Some(rest) => rest,
+        None if rest.is_empty() => rest,
+        None => return None,
+    };
+    Some((&inner[..i], needs_transform, rest))
+}
+
 /// Parses the inner contents of a `+js(...)` operator of a cosmetic filter.
 ///
 /// Returns `None` if the contents are malformed.
@@ -632,53 +652,32 @@ pub(crate) fn parse_scriptlet_args(mut args: &str) -> Option<Vec<String>> {
     }
 
     // guaranteed to terminate:
-    // - each branch of the `match` consumes at least 1 character from the beginning of `args`
+    // - each branch consumes at least 1 character from the beginning of `args`
     // - loop exits if `args` is empty
     loop {
         // n.b. `args.trim_start()` leaves an empty string if it's only whitespace
         if let Some(i) = args.find(|c: char| !c.is_whitespace()) {
             args = &args[i..];
         }
+        if args.is_empty() {
+            break;
+        }
 
         let (arg, needs_transform);
 
-        match args.chars().next() {
-            Some(qc) if qc == '"' || qc == '\'' || qc == '`' => {
-                args = &args[1..];
-                let i;
-                (i, needs_transform) = index_next_unescaped_separator(args, qc);
-                {
-                    // If `i` is None, it means that the quote is unmatched:
-                    // uBO pushes the entire argument including the quote.
-                    // Weird and probably not intended — treat as an error.
-                    let i = i?;
-
-                    arg = &args[..i];
-                    args = &args[i + 1..];
-                    // consume whitespace following the quote
-                    if let Some(i) = args.find(|c: char| !c.is_whitespace()) {
-                        args = &args[i..];
-                    }
-                    // consume comma separator
-                    if args.starts_with(',') {
-                        args = &args[1..];
-                    } else if !args.is_empty() {
-                        // uBO pushes everything up to the next comma without escapes, but it's
-                        // very weird and probably not what the filter list author intended.
-                        // Treating it as an error for now.
-                        return None;
-                    }
-                }
-            }
-            Some(_) => {
-                let i;
-                (i, needs_transform) = index_next_unescaped_separator(args, ',');
-                arg = args[..i.unwrap_or(args.len())].trim_end();
-                args = &args[i.map(|i| i + 1).unwrap_or(args.len())..];
-            }
-            None => {
-                // `args` is empty
-                break;
+        if let Some((quoted, transform, rest)) = split_quoted_arg(args) {
+            (arg, needs_transform) = (quoted, transform);
+            args = rest;
+        } else {
+            // Any other argument runs up to the next unescaped comma. Like uBO, this includes one
+            // that opens with a quote it doesn't end with, such as `'0x` or `"a":true`.
+            let i;
+            (i, needs_transform) = index_next_unescaped_separator(args, ',');
+            arg = args[..i.unwrap_or(args.len())].trim_end();
+            args = &args[i.map(|i| i + 1).unwrap_or(args.len())..];
+            // An unescaped comma cut this JSON object, and its pieces mean nothing on their own.
+            if arg.starts_with("{\"") && !arg.ends_with('}') {
+                return None;
             }
         }
 

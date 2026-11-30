@@ -39,6 +39,7 @@ bitflags::bitflags! {
     /// Specifies that a redirect rule should also create a corresponding block rule.
     /// This is used to avoid returning two separate rules from `NetworkFilter::parse`.
     const ALSO_BLOCK_REDIRECT = 1 << 5;
+    const SPECIFIC_HIDE = 1 << 6;
   }
 }
 
@@ -69,6 +70,8 @@ pub enum NetworkFilterError {
     GenericHideWithoutException,
     #[error("method with generichide")]
     MethodWithGenerichide,
+    #[error("specifichide without exception")]
+    SpecificHideWithoutException,
     #[error("empty redirection")]
     EmptyRedirection,
     #[error("empty removeparam")]
@@ -670,6 +673,14 @@ impl<'a> NetworkFilter<'a> {
                     NetworkFilterOption::Generichide => {
                         features_mask.set(NetworkFilterFeaturesMask::GENERIC_HIDE, true)
                     }
+                    NetworkFilterOption::Elemhide => features_mask.set(
+                        NetworkFilterFeaturesMask::GENERIC_HIDE
+                            | NetworkFilterFeaturesMask::SPECIFIC_HIDE,
+                        true,
+                    ),
+                    NetworkFilterOption::Specifichide => {
+                        features_mask.set(NetworkFilterFeaturesMask::SPECIFIC_HIDE, true)
+                    }
                     NetworkFilterOption::Document => {
                         cpt_mask_positive.set(NetworkFilterMask::FROM_DOCUMENT, true)
                     }
@@ -897,6 +908,9 @@ impl<'a> NetworkFilter<'a> {
         if features_mask.contains(NetworkFilterFeaturesMask::GENERIC_HIDE) && !parsed.exception {
             return Err(NetworkFilterError::GenericHideWithoutException);
         }
+        if features_mask.contains(NetworkFilterFeaturesMask::SPECIFIC_HIDE) && !parsed.exception {
+            return Err(NetworkFilterError::SpecificHideWithoutException);
+        }
 
         if features_mask.contains(NetworkFilterFeaturesMask::IS_REMOVEPARAM) && parsed.exception {
             return Err(NetworkFilterError::RemoveparamWithException);
@@ -944,8 +958,9 @@ impl<'a> NetworkFilter<'a> {
             mask &= !method_mask_negative;
         }
 
-        if features_mask.contains(NetworkFilterFeaturesMask::GENERIC_HIDE)
-            && mask.intersects(NetworkFilterMask::FROM_ANY_METHODS)
+        if features_mask.intersects(
+            NetworkFilterFeaturesMask::GENERIC_HIDE | NetworkFilterFeaturesMask::SPECIFIC_HIDE,
+        ) && mask.intersects(NetworkFilterMask::FROM_ANY_METHODS)
         {
             return Err(NetworkFilterError::MethodWithGenerichide);
         }
@@ -1155,6 +1170,12 @@ impl<'a> NetworkFilter<'a> {
     pub fn is_generic_hide(&self) -> bool {
         self.features_mask
             .contains(NetworkFilterFeaturesMask::GENERIC_HIDE)
+    }
+
+    /// `$specifichide`, alone or as part of `$elemhide`.
+    pub fn is_specific_hide(&self) -> bool {
+        self.features_mask
+            .contains(NetworkFilterFeaturesMask::SPECIFIC_HIDE)
     }
 
     pub fn is_csp(&self) -> bool {

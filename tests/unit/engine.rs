@@ -200,7 +200,7 @@ mod tests {
     fn deserialization_generate_simple() {
         let mut engine = Engine::new_with_list_text("ad-banner");
         let data = engine.serialize().to_vec();
-        const EXPECTED_HASH: u64 = 16174589584358908453;
+        const EXPECTED_HASH: u64 = 13690099025913640933;
         assert_eq!(
             hash_without_header(&data),
             EXPECTED_HASH,
@@ -215,7 +215,7 @@ mod tests {
         let mut engine = Engine::new_with_list_text("ad-banner$tag=abc");
         engine.use_tags(&["abc"]);
         let data = engine.serialize().to_vec();
-        const EXPECTED_HASH: u64 = 17947791698945847098;
+        const EXPECTED_HASH: u64 = 15774553418358475892;
         assert_eq!(
             hash_without_header(&data),
             EXPECTED_HASH,
@@ -271,13 +271,13 @@ mod tests {
                 debug_info.source_info[0].homepage,
                 Some("https://github.com/uBlockOrigin/uAssets".to_string())
             );
-            assert_eq!(debug_info.source_info[0].network_filter_count, 124589);
-            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42775);
+            assert_eq!(debug_info.source_info[0].network_filter_count, 124593);
+            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42856);
         }
         let expected_hash: u64 = if cfg!(feature = "css-validation") {
-            1361845382190874293
+            792870665166983615
         } else {
-            7005680821418764465
+            3625994430753737235
         };
 
         assert_eq!(
@@ -649,6 +649,112 @@ mod tests {
     }
 
     #[test]
+    fn specifichide_and_elemhide() {
+        use crate::resources::{MimeType, ResourceType};
+
+        let sites = "ehide.com,shide.com,plain.com";
+        let filters = [
+            "##a[href=\"generic.com\"]".to_owned(),
+            "##div[data-generic]".to_owned(),
+            "##.generic".to_owned(),
+            format!("{sites}##.specific"),
+            format!("{sites}##.styled:style(color: red)"),
+            format!("{sites}##.removed:remove()"),
+            format!("{sites}##+js(record, ran)"),
+            // A site's exceptions still apply to generic rules.
+            "shide.com#@#div[data-generic]".to_owned(),
+            "@@||ehide.com^$ehide".to_owned(),
+            "@@||shide.com^$shide".to_owned(),
+        ]
+        .join("\n");
+        let mut engine = Engine::new_with_list_text(filters);
+        // The `$specifichide` exceptions survive serialization.
+        let data = engine.serialize();
+        engine.deserialize(&data).unwrap();
+        engine.use_resources([Resource {
+            name: "record.js".into(),
+            aliases: vec![],
+            kind: ResourceType::Mime(MimeType::ApplicationJavascript),
+            content: BASE64_STANDARD.encode("function record(...args) {}"),
+            dependencies: vec![],
+            permission: Default::default(),
+        }]);
+        let set = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        let generic = ["a[href=\"generic.com\"]", "div[data-generic]"];
+
+        let plain = engine.url_cosmetic_resources("https://plain.com");
+        assert_eq!(
+            plain.hide_selectors,
+            set(&[generic[0], generic[1], ".specific"])
+        );
+        assert_eq!(plain.procedural_actions.len(), 2);
+        assert!(!plain.generichide);
+        assert!(plain.injected_script.contains(r#"record("ran")"#));
+
+        // Generic rules, less the site's exceptions; no site-specific hiding or actions.
+        let shide = engine.url_cosmetic_resources("https://shide.com");
+        assert_eq!(shide.hide_selectors, set(&[generic[0]]));
+        assert_eq!(shide.exceptions, set(&[generic[1]]));
+        assert!(shide.procedural_actions.is_empty());
+        assert!(!shide.generichide);
+        assert_eq!(
+            engine.hidden_class_id_selectors(["generic"], [] as [&str; 0], &shide.exceptions),
+            [".generic"]
+        );
+        // Scriptlets are not cosmetic filters.
+        assert_eq!(shide.injected_script, plain.injected_script);
+
+        // No cosmetic filtering at all.
+        let ehide = engine.url_cosmetic_resources("https://ehide.com");
+        assert!(ehide.hide_selectors.is_empty());
+        assert!(ehide.procedural_actions.is_empty());
+        assert!(ehide.generichide);
+        assert_eq!(ehide.injected_script, plain.injected_script);
+    }
+
+    #[test]
+    fn generic_unhide_from_another_list() {
+        let mut filter_set = FilterSet::new(false);
+        filter_set.add_filters(
+            [
+                r#"##[id^="div-gpt-ad"]"#,
+                "##.ad-slot",
+                "###ad-box",
+                "~example.com##.kept-out",
+                "##.stays",
+            ],
+            Default::default(),
+        );
+        filter_set.add_filters(
+            [
+                r#"#@#[id^="div-gpt-ad"]"#,
+                "#@#.ad-slot",
+                "#@##ad-box",
+                "#@#.kept-out",
+                r#"##[id^="div-gpt-ad"]:not([style^="width: 1px"])"#,
+            ],
+            Default::default(),
+        );
+        let engine = Engine::new_with_filter_set(filter_set);
+
+        for url in ["https://test.com", "https://example.com"] {
+            let result = engine.url_cosmetic_resources(url);
+            assert_eq!(
+                result.hide_selectors,
+                HashSet::from([r#"[id^="div-gpt-ad"]:not([style^="width: 1px"])"#.to_owned()])
+            );
+            assert_eq!(
+                engine.hidden_class_id_selectors(
+                    ["ad-slot", "kept-out", "stays"],
+                    ["ad-box"],
+                    &result.exceptions
+                ),
+                [".stays"]
+            );
+        }
+    }
+
+    #[test]
     fn regex_rules_survive_an_invalid_neighbour() {
         let engine = Engine::new_with_list_text(
             [
@@ -1009,10 +1115,12 @@ mod tests {
         let mut filter_set = FilterSet::new(false);
         filter_set.add_filters([
             r#"dailymail.co.uk##+js(trusted-set-local-storage-item, mol.ads.cmp.tcf.cache, '{"getTCData":{"cmpId":27,"cmpVersion":3,"gdprApplies":true,"tcfPolicyVersion":2,"tcString":"CPyz5QAPyz5QAAbADCENC6CgAAAAAAAAAAwIAAASjAJINW4gCLMscGaQEIoEAIgjCQggUAAFAILRAQAODgp2VgE6MIkAAAUARABAhwAQAQCAAASABCAAJAAwQAAAiAQAAAAQCAAAMCAILACgAAAABANAhRCgAECQAyIAIpTAgKgSCAFsKAAADJCQCAKgMAKARGgEACIIARGAAACwMAgBICFggABMQbBAAMACAESoBoCTEwBACDQFgBkADLAGzAPsA_ACAAEFAIwASYAp8BaAFpAOqAfIBDoCJgEiAKRAXIAyMBk4DlAI_gSKEQEwBkADLAGzAPsA_ACAAEYAJMAU8A6oB8gEOgJEAUiAuQBkYDJwHKAR_AkU.f_gAAagAAAAA","eventStatus":"useractioncomplete","cmpStatus":"loaded","isServiceSpecific":true,"useNonStandardStacks":false,"publisherCC":"GB","purposeOneTreatment":false,"addtlConsent":"1~","acmVersion":2,"molGvlVersion":"186.gb.web","nrvString":"1~","nrvVersion":1,"repromptVersion":5},"getStoredRepromptVersion":5,"hasUserConsentedToAll":false,"hasUserDissentedToAll":true,"getConsentDegree":"no","getValidTCData":{"cmpId":27,"cmpVersion":3,"gdprApplies":true,"tcfPolicyVersion":2,"tcString":"CPyz5QAPyz5QAAbADCENC6CgAAAAAAAAAAwIAAASjAJINW4gCLMscGaQEIoEAIgjCQggUAAFAILRAQAODgp2VgE6MIkAAAUARABAhwAQAQCAAASABCAAJAAwQAAAiAQAAAAQCAAAMCAILACgAAAABANAhRCgAECQAyIAIpTAgKgSCAFsKAAADJCQCAKgMAKARGgEACIIARGAAACwMAgBICFggABMQbBAAMACAESoBoCTEwBACDQFgBkADLAGzAPsA_ACAAEFAIwASYAp8BaAFpAOqAfIBDoCJgEiAKRAXIAyMBk4DlAI_gSKEQEwBkADLAGzAPsA_ACAAEYAJMAU8A6oB8gEOgJEAUiAuQBkYDJwHKAR_AkU.f_gAAagAAAAA","listenerId":1,"eventStatus":"useractioncomplete","cmpStatus":"loaded","isServiceSpecific":true,"useNonStandardStacks":false,"publisherCC":"GB","purposeOneTreatment":false,"addtlConsent":"1~","acmVersion":2,"molGvlVersion":"186.gb.web","nrvString":"1~","nrvVersion":1,"repromptVersion":5}}')"#,
-            // invalid - unclosed quoted arg
+            // unclosed quote: read up to the next comma
             r#"example.com##+js(trusted-set-local-storage-item, "test)"#,
-            // invalid - closing quote does not surround the argument
-            r#"example.com##+js(trusted-set-local-storage-item, "test"test, 3)"#,
+            // closing quote does not surround the argument: read up to the next comma
+            r#"example.org##+js(trusted-set-local-storage-item, "test"test, 3)"#,
+            // invalid - an unescaped comma cuts a JSON object
+            r#"example.net##+js(trusted-set-local-storage-item, key, {"a":1,"b":2})"#,
         ], Default::default());
 
         let mut engine = Engine::new_with_filter_set(filter_set);
@@ -1024,12 +1132,21 @@ trustedSetLocalStorageItem("mol.ads.cmp.tcf.cache", "{\"getTCData\":{\"cmpId\":2
 } catch ( e ) { }
 "#.to_owned());
 
+        let script = |url: &str| engine.url_cosmetic_resources(url).injected_script;
+        let function = "function trustedSetLocalStorageItem(key = '', value = '') { setLocalStorageItemFn('local', true, key, value); }\n";
         assert_eq!(
-            engine
-                .url_cosmetic_resources("https://example.com")
-                .injected_script,
-            ""
+            script("https://example.com"),
+            format!(
+                "{function}try {{\ntrustedSetLocalStorageItem(\"\\\"test\")\n}} catch ( e ) {{ }}\n"
+            )
         );
+        assert_eq!(
+            script("https://example.org"),
+            format!(
+                "{function}try {{\ntrustedSetLocalStorageItem(\"\\\"test\\\"test\", \"3\")\n}} catch ( e ) {{ }}\n"
+            )
+        );
+        assert_eq!(script("https://example.net"), "");
     }
 
     #[test]

@@ -1550,6 +1550,36 @@ mod blocker_tests {
             &Request::new("https://example.com", "https://example.com", "other", "").unwrap()
         ));
     }
+
+    #[test]
+    fn specifichide_and_elemhide() {
+        let blocker = Blocker::new([
+            "@@||generic.com$generichide",
+            "@@||specific.com$specifichide",
+            "@@||elem.com$elemhide",
+            "@@||bad.com$ehide",
+            "@@||bad.com$ehide,badfilter",
+        ]);
+        let request = |url| Request::new(url, url, "document", "get").unwrap();
+
+        for (url, generic, specific) in [
+            ("https://generic.com", true, false),
+            ("https://specific.com", false, true),
+            ("https://elem.com", true, true),
+            ("https://bad.com", false, false),
+            ("https://other.com", false, false),
+        ] {
+            assert_eq!(blocker.check_generic_hide(&request(url)), generic, "{url}");
+            assert_eq!(
+                blocker.check_specific_hide(&request(url)),
+                specific,
+                "{url}"
+            );
+        }
+        // Not network exceptions.
+        assert!(!blocker.check_exceptions(&request("https://elem.com/ad.js")));
+        assert!(!blocker.check_exceptions(&request("https://specific.com/ad.js")));
+    }
 }
 
 #[cfg(test)]

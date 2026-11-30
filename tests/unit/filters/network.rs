@@ -1476,6 +1476,30 @@ mod parse_tests {
     }
 
     #[test]
+    fn ignores_noop_options() {
+        let plain = NetworkFilter::parse("||foo.com^$script,3p", true, Default::default()).unwrap();
+        for text in [
+            "||foo.com^$_,script,3p",
+            "||foo.com^$script,_____,3p",
+            "||foo.com^$script,3p,__",
+        ] {
+            let filter = NetworkFilter::parse(text, true, Default::default()).unwrap();
+            assert_eq!(filter.mask, plain.mask, "{text}");
+        }
+        for text in [
+            "||foo.com^$script,~_",
+            "||foo.com^$script,_=x",
+            "||foo.com^$script,_a_",
+        ] {
+            assert_eq!(
+                NetworkFilter::parse(text, true, Default::default()).err(),
+                Some(NetworkFilterError::UnrecognisedOption),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
     fn handles_unsupported_options() {
         let options = vec!["genericblock", "inline-script", "popunder", "popup", "woot"];
 

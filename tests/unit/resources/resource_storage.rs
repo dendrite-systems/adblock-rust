@@ -183,10 +183,19 @@ mod scriptlet_storage_tests {
 
     #[test]
     fn parse_argslist_badchars() {
+        // Read as text: arguments are escaped as JSON strings when they are injected.
         let args = parse_scriptlet_args(
             r##"scriptlet, "; window.location.href = bad.com; , '; alert("you're\, hacked");    ,    \u\r\l(bad.com) "##,
         );
-        assert_eq!(args, None);
+        assert_eq!(
+            args.unwrap(),
+            vec![
+                r#"scriptlet"#,
+                r#""; window.location.href = bad.com;"#,
+                r#"'; alert("you're, hacked");"#,
+                r#"\u\r\l(bad.com)"#,
+            ]
+        );
     }
 
     #[test]
@@ -235,10 +244,93 @@ mod scriptlet_storage_tests {
                 r#""#,
             ],
         );
-        let args = parse_scriptlet_args(r#"debug-scriptlet, "test"#);
+        let args = parse_scriptlet_args(r#"debug-scriptlet, 'test' , "test"  "#).unwrap();
+        assert_eq!(args, vec![r#"debug-scriptlet"#, r#"test"#, r#"test"#]);
+    }
+
+    /// An argument that opens with a quote it doesn't end with is read like an unquoted one: up to
+    /// the next unescaped comma, with `\,` read as a comma and other characters kept as written.
+    #[test]
+    fn parse_argslist_unenclosed_quote() {
+        let args = parse_scriptlet_args(r#"debug-scriptlet, "test"#).unwrap();
+        assert_eq!(args, vec![r#"debug-scriptlet"#, r#""test"#]);
+        let args = parse_scriptlet_args(r#"debug-scriptlet, 'test'"test""#).unwrap();
+        assert_eq!(args, vec![r#"debug-scriptlet"#, r#"'test'"test""#]);
+        let args = parse_scriptlet_args(
+            r#"rpnt, script, "adBlockWallEnabled":true, "adBlockWallEnabled":false"#,
+        )
+        .unwrap();
+        assert_eq!(
+            args,
+            vec![
+                "rpnt",
+                "script",
+                r#""adBlockWallEnabled":true"#,
+                r#""adBlockWallEnabled":false"#,
+            ]
+        );
+        let args = parse_scriptlet_args(r#"acs, RegExp, '0x"#).unwrap();
+        assert_eq!(args, vec!["acs", "RegExp", "'0x"]);
+        let args = parse_scriptlet_args(r#"aeld, , '\'"#).unwrap();
+        assert_eq!(args, vec!["aeld", "", r#"'\'"#]);
+        let args = parse_scriptlet_args(r#"acs, Math, '\x"#).unwrap();
+        assert_eq!(args, vec!["acs", "Math", r#"'\x"#]);
+        let args = parse_scriptlet_args(r#"rmnt, script, 'shift']());"#).unwrap();
+        assert_eq!(args, vec!["rmnt", "script", "'shift']());"]);
+        let args =
+            parse_scriptlet_args(r#"trusted-rpnt, script, skipButton.innerText !==, "" ==="#)
+                .unwrap();
+        assert_eq!(
+            args,
+            vec![
+                "trusted-rpnt",
+                "script",
+                "skipButton.innerText !==",
+                r#""" ==="#
+            ]
+        );
+        let args = parse_scriptlet_args(
+            r#"trusted-rpfr, /"features":\[/, "features":["a"\,"b"\,, /\/owa\//"#,
+        )
+        .unwrap();
+        assert_eq!(
+            args,
+            vec![
+                "trusted-rpfr",
+                r#"/"features":\[/"#,
+                r#""features":["a","b","#,
+                r#"/\/owa\//"#,
+            ]
+        );
+        let args = parse_scriptlet_args(
+            r#"rpnt, script, /\"homad\":\{\"state\":\"enabled\"\}/, "homad":{"state":"disabled"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            args,
+            vec![
+                "rpnt",
+                "script",
+                r#"/\"homad\":\{\"state\":\"enabled\"\}/"#,
+                r#""homad":{"state":"disabled"}"#,
+            ]
+        );
+    }
+
+    /// An unescaped comma inside a JSON object cuts it into pieces that mean nothing on their own.
+    #[test]
+    fn parse_argslist_cut_json_object() {
+        let args = parse_scriptlet_args(r#"trusted-set-local-storage-item, key, {"a":1,"b":2}"#);
         assert_eq!(args, None);
-        let args = parse_scriptlet_args(r#"debug-scriptlet, 'test'"test""#);
-        assert_eq!(args, None);
+        let args =
+            parse_scriptlet_args(r#"trusted-set-local-storage-item, key, {"a":1\,"b":2}"#).unwrap();
+        assert_eq!(
+            args,
+            vec!["trusted-set-local-storage-item", "key", r#"{"a":1,"b":2}"#]
+        );
+        // Not a JSON object: read as text, as before.
+        let args = parse_scriptlet_args(r#"nostif, {r(), 0"#).unwrap();
+        assert_eq!(args, vec!["nostif", "{r()", "0"]);
     }
 
     #[test]

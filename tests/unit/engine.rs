@@ -272,12 +272,12 @@ mod tests {
                 Some("https://github.com/uBlockOrigin/uAssets".to_string())
             );
             assert_eq!(debug_info.source_info[0].network_filter_count, 124261);
-            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42832);
+            assert_eq!(debug_info.source_info[0].cosmetic_filter_count, 42852);
         }
         let expected_hash: u64 = if cfg!(feature = "css-validation") {
-            8657847115778255334
+            14852753018850544365
         } else {
-            13666597016335238701
+            9089764971317786138
         };
 
         assert_eq!(
@@ -958,10 +958,12 @@ mod tests {
         let mut filter_set = FilterSet::new(false);
         filter_set.add_filters([
             r#"dailymail.co.uk##+js(trusted-set-local-storage-item, mol.ads.cmp.tcf.cache, '{"getTCData":{"cmpId":27,"cmpVersion":3,"gdprApplies":true,"tcfPolicyVersion":2,"tcString":"CPyz5QAPyz5QAAbADCENC6CgAAAAAAAAAAwIAAASjAJINW4gCLMscGaQEIoEAIgjCQggUAAFAILRAQAODgp2VgE6MIkAAAUARABAhwAQAQCAAASABCAAJAAwQAAAiAQAAAAQCAAAMCAILACgAAAABANAhRCgAECQAyIAIpTAgKgSCAFsKAAADJCQCAKgMAKARGgEACIIARGAAACwMAgBICFggABMQbBAAMACAESoBoCTEwBACDQFgBkADLAGzAPsA_ACAAEFAIwASYAp8BaAFpAOqAfIBDoCJgEiAKRAXIAyMBk4DlAI_gSKEQEwBkADLAGzAPsA_ACAAEYAJMAU8A6oB8gEOgJEAUiAuQBkYDJwHKAR_AkU.f_gAAagAAAAA","eventStatus":"useractioncomplete","cmpStatus":"loaded","isServiceSpecific":true,"useNonStandardStacks":false,"publisherCC":"GB","purposeOneTreatment":false,"addtlConsent":"1~","acmVersion":2,"molGvlVersion":"186.gb.web","nrvString":"1~","nrvVersion":1,"repromptVersion":5},"getStoredRepromptVersion":5,"hasUserConsentedToAll":false,"hasUserDissentedToAll":true,"getConsentDegree":"no","getValidTCData":{"cmpId":27,"cmpVersion":3,"gdprApplies":true,"tcfPolicyVersion":2,"tcString":"CPyz5QAPyz5QAAbADCENC6CgAAAAAAAAAAwIAAASjAJINW4gCLMscGaQEIoEAIgjCQggUAAFAILRAQAODgp2VgE6MIkAAAUARABAhwAQAQCAAASABCAAJAAwQAAAiAQAAAAQCAAAMCAILACgAAAABANAhRCgAECQAyIAIpTAgKgSCAFsKAAADJCQCAKgMAKARGgEACIIARGAAACwMAgBICFggABMQbBAAMACAESoBoCTEwBACDQFgBkADLAGzAPsA_ACAAEFAIwASYAp8BaAFpAOqAfIBDoCJgEiAKRAXIAyMBk4DlAI_gSKEQEwBkADLAGzAPsA_ACAAEYAJMAU8A6oB8gEOgJEAUiAuQBkYDJwHKAR_AkU.f_gAAagAAAAA","listenerId":1,"eventStatus":"useractioncomplete","cmpStatus":"loaded","isServiceSpecific":true,"useNonStandardStacks":false,"publisherCC":"GB","purposeOneTreatment":false,"addtlConsent":"1~","acmVersion":2,"molGvlVersion":"186.gb.web","nrvString":"1~","nrvVersion":1,"repromptVersion":5}}')"#,
-            // invalid - unclosed quoted arg
+            // unclosed quote: read up to the next comma
             r#"example.com##+js(trusted-set-local-storage-item, "test)"#,
-            // invalid - closing quote does not surround the argument
-            r#"example.com##+js(trusted-set-local-storage-item, "test"test, 3)"#,
+            // closing quote does not surround the argument: read up to the next comma
+            r#"example.org##+js(trusted-set-local-storage-item, "test"test, 3)"#,
+            // invalid - an unescaped comma cuts a JSON object
+            r#"example.net##+js(trusted-set-local-storage-item, key, {"a":1,"b":2})"#,
         ], Default::default());
 
         let mut engine = Engine::new_with_filter_set(filter_set);
@@ -973,12 +975,21 @@ trustedSetLocalStorageItem("mol.ads.cmp.tcf.cache", "{\"getTCData\":{\"cmpId\":2
 } catch ( e ) { }
 "#.to_owned());
 
+        let script = |url: &str| engine.url_cosmetic_resources(url).injected_script;
+        let function = "function trustedSetLocalStorageItem(key = '', value = '') { setLocalStorageItemFn('local', true, key, value); }\n";
         assert_eq!(
-            engine
-                .url_cosmetic_resources("https://example.com")
-                .injected_script,
-            ""
+            script("https://example.com"),
+            format!(
+                "{function}try {{\ntrustedSetLocalStorageItem(\"\\\"test\")\n}} catch ( e ) {{ }}\n"
+            )
         );
+        assert_eq!(
+            script("https://example.org"),
+            format!(
+                "{function}try {{\ntrustedSetLocalStorageItem(\"\\\"test\\\"test\", \"3\")\n}} catch ( e ) {{ }}\n"
+            )
+        );
+        assert_eq!(script("https://example.net"), "");
     }
 
     #[test]

@@ -102,6 +102,14 @@ pub struct InMemoryResourceStorage {
     aliases: HashMap<String, String>,
 }
 
+impl ResourceImpl {
+    fn serves_redirects(&self) -> bool {
+        self.permission.is_default()
+            && self.kind.supports_redirect()
+            && matches!(self.kind, ResourceType::Mime(_))
+    }
+}
+
 impl ResourceStorageBackend for InMemoryResourceStorage {
     fn get_resource(&self, resource_ident: &str) -> Option<ResourceImpl> {
         let resource = if let Some(resource) = self.resources.get(resource_ident) {
@@ -397,15 +405,19 @@ impl ResourceStorage {
             .map(|resource| resource.name)
     }
 
+    /// Whether [`Self::get_redirect_resource`] has a resource for `resource_ident`.
+    pub fn has_redirect_resource(&self, resource_ident: &str) -> bool {
+        self.backend
+            .get_resource(resource_ident)
+            .is_some_and(|resource| resource.serves_redirects())
+    }
+
     /// Get a data-URL formatted resource appropriate for a `$redirect` response.
     pub fn get_redirect_resource(&self, resource_ident: &str) -> Option<String> {
         let resource = self.backend.get_resource(resource_ident);
 
         resource.and_then(|resource| {
-            if !resource.permission.is_default() {
-                return None;
-            }
-            if !resource.kind.supports_redirect() {
+            if !resource.serves_redirects() {
                 return None;
             }
             if let ResourceType::Mime(mime) = &resource.kind {

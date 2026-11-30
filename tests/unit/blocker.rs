@@ -263,6 +263,66 @@ mod blocker_tests {
     }
 
     #[test]
+    fn redirect_without_resource_is_discarded() {
+        let filters = [
+            "*$frame,3p,redirect=click2load.html,domain=example.org",
+            "||ads.example.net^$important,redirect=missing.js",
+            "||cdn.example.net^$script",
+            "||cdn.example.net^$script,redirect-rule=missing.js:10",
+            "||cdn.example.net^$script,redirect-rule=noop.js",
+        ];
+        let blocker = Blocker::new(filters);
+        let noop = Resource::simple(
+            "noop.js",
+            crate::resources::MimeType::ApplicationJavascript,
+            "noop",
+        );
+        let click2load = Resource::simple(
+            "click2load.html",
+            crate::resources::MimeType::TextHtml,
+            "click",
+        );
+        let check = |url: &str, request_type: &str, resources: &ResourceStorage| {
+            let request = Request::new(url, "https://example.org/", request_type, "").unwrap();
+            blocker.check(&request, resources)
+        };
+        let without_click2load = ResourceStorage::in_memory_from_resources([noop.clone()]);
+        let with_click2load = ResourceStorage::in_memory_from_resources([noop, click2load]);
+        let frame = "https://player.example.com/embed";
+
+        // Without its resource, the filter neither blocks nor redirects.
+        let result = check(frame, "sub_frame", &without_click2load);
+        assert!(!result.should_block());
+        assert_eq!(result.redirect, None);
+
+        let result = check(frame, "sub_frame", &with_click2load);
+        assert!(result.should_block());
+        assert_eq!(
+            result.redirect,
+            Some(format!(
+                "data:text/html;base64,{}",
+                BASE64_STANDARD.encode("click")
+            ))
+        );
+
+        // Important filters too.
+        let result = check("https://ads.example.net/a.js", "script", &with_click2load);
+        assert!(!result.should_block());
+        assert!(!result.important);
+
+        // A directive without its resource yields to one with it, whatever their priorities.
+        let result = check("https://cdn.example.net/a.js", "script", &with_click2load);
+        assert!(result.should_block());
+        assert_eq!(
+            result.redirect,
+            Some(format!(
+                "data:application/javascript;base64,{}",
+                BASE64_STANDARD.encode("noop")
+            ))
+        );
+    }
+
+    #[test]
     fn badfilter_does_not_match() {
         let filters = ["||foo.com$badfilter"];
         let url_results = [(

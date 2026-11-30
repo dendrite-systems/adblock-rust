@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use crate::filters::fb_network_builder::NetworkFilterListId;
 use crate::filters::filter_data_context::FilterDataContextRef;
 use crate::filters::network::NetworkFilterMaskHelper;
-use crate::network_filter_list::NetworkFilterList;
+use crate::network_filter_list::{CheckResult, NetworkFilterList};
 use crate::regex_manager::{RegexManager, RegexManagerDiscardPolicy};
 use crate::request::Request;
 use crate::resources::ResourceStorage;
@@ -191,18 +191,32 @@ impl Blocker {
         // 3. normal filters - if no match by then
         // 4. exceptions - if any non-important match of forced
 
+        // A `redirect=` filter whose resource isn't loaded is discarded, block included.
+        let resolvable = |filter: &CheckResult| {
+            filter.modifier_option.as_deref().is_none_or(|redirect| {
+                resources.has_redirect_resource(split_redirect_priority(redirect).0)
+            })
+        };
+
         // Always check important filters
-        let important_filter = self
-            .importants()
-            .check(request, get_no_tags(), &mut regex_manager);
+        let important_filter = self.importants().check_accepting(
+            request,
+            get_no_tags(),
+            &mut regex_manager,
+            resolvable,
+        );
 
         // only check the rest of the rules if not previously matched
         let filter = if important_filter.is_none() && !matched_rule {
             self.tagged_filters_all()
                 .check(request, &self.tags_enabled, &mut regex_manager)
                 .or_else(|| {
-                    self.filters()
-                        .check(request, get_no_tags(), &mut regex_manager)
+                    self.filters().check_accepting(
+                        request,
+                        get_no_tags(),
+                        &mut regex_manager,
+                        resolvable,
+                    )
                 })
         } else {
             important_filter
@@ -257,6 +271,9 @@ impl Blocker {
                     && let Some(redirect) = redirect_filter.modifier_option.as_ref()
                 {
                     let (resource, priority) = split_redirect_priority(redirect);
+                    if !resources.has_redirect_resource(resource) {
+                        continue;
+                    }
                     if !excepted.is_empty() {
                         let name = resources.resource_name(resource);
                         if excepted
@@ -274,15 +291,8 @@ impl Blocker {
             resource_and_priority.map(|(r, _)| r)
         };
 
-        let redirect: Option<String> = redirect_resource.and_then(|resource_name| {
-            resources.get_redirect_resource(resource_name).or({
-                // It's acceptable to pass no redirection if no matching resource is loaded.
-                // TODO - it may be useful to return a status flag to indicate that this occurred.
-                #[cfg(test)]
-                eprintln!("Matched rule with redirect option but did not find corresponding resource to send");
-                None
-            })
-        });
+        let redirect: Option<String> = redirect_resource
+            .and_then(|resource_name| resources.get_redirect_resource(resource_name));
 
         let important = filter.is_some()
             && filter

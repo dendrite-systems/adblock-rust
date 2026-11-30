@@ -82,6 +82,17 @@ impl NetworkFilterList<'_> {
         active_tags: &HashSet<String>,
         regex_manager: &mut RegexManager,
     ) -> Option<CheckResult> {
+        self.check_accepting(request, active_tags, regex_manager, |_| true)
+    }
+
+    /// Like [`Self::check`], but skips matching filters that `accept` refuses.
+    pub fn check_accepting(
+        &self,
+        request: &Request,
+        active_tags: &HashSet<String>,
+        regex_manager: &mut RegexManager,
+        accept: impl Fn(&CheckResult) -> bool,
+    ) -> Option<CheckResult> {
         if self.is_empty() {
             return None;
         }
@@ -94,8 +105,11 @@ impl NetworkFilterList<'_> {
             active_tags,
             regex_manager,
             |result| {
-                found = Some(result);
-                true
+                let accepted = accept(&result);
+                if accepted {
+                    found = Some(result);
+                }
+                accepted
             },
         );
 
@@ -110,8 +124,11 @@ impl NetworkFilterList<'_> {
             active_tags,
             regex_manager,
             |result| {
-                found = Some(result);
-                true
+                let accepted = accept(&result);
+                if accepted {
+                    found = Some(result);
+                }
+                accepted
             },
         );
 
@@ -127,8 +144,11 @@ impl NetworkFilterList<'_> {
             active_tags,
             regex_manager,
             |result| {
-                found = Some(result);
-                true
+                let accepted = accept(&result);
+                if accepted {
+                    found = Some(result);
+                }
+                accepted
             },
         );
 

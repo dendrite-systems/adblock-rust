@@ -138,6 +138,7 @@ impl Request {
         schema: &str,
         hostname: &str,
         source_hostname: &str,
+        source_domain: &str,
         third_party: bool,
         original_url: String,
         method: Option<RequestMethod>,
@@ -166,18 +167,7 @@ impl Request {
             }
         }
 
-        let source_hostname_hashes = if !source_hostname.is_empty() {
-            let mut hashes = Vec::with_capacity(4);
-            hashes.push(utils::fast_hash(source_hostname));
-            for (i, c) in source_hostname.char_indices() {
-                if c == '.' && i + 1 < source_hostname.len() {
-                    hashes.push(utils::fast_hash(&source_hostname[i + 1..]));
-                }
-            }
-            Some(hashes)
-        } else {
-            None
-        };
+        let source_hostname_hashes = hostname_hashes_from_labels(source_hostname, source_domain);
 
         let url_lower_cased = url.to_ascii_lowercase();
 
@@ -208,12 +198,13 @@ impl Request {
         let parsed_method = method.parse::<RequestMethod>().ok();
 
         let parsed_source = url_parser::parse_url(source_url);
-        let (source_domain, third_party) = match &parsed_source {
+        let (source_hostname, source_domain, third_party) = match &parsed_source {
             Some(parsed_source) => (
                 parsed_source.hostname(),
+                parsed_source.domain(),
                 parsed_source.domain() != parsed_url.domain(),
             ),
-            None => ("", true),
+            None => ("", "", true),
         };
 
         Ok(Request::from_detailed_parameters(
@@ -221,6 +212,7 @@ impl Request {
             &parsed_url.url,
             parsed_url.schema(),
             parsed_url.hostname(),
+            source_hostname,
             source_domain,
             third_party,
             url.to_string(),
@@ -229,8 +221,9 @@ impl Request {
     }
 
     /// If you're building a [`Request`] in a context that already has access to parsed
-    /// representations of the input URLs, you can use this constructor to avoid extra lookups from
-    /// the public suffix list. Take care to pass data correctly.
+    /// representations of the input URLs, you can use this constructor to avoid parsing them
+    /// again. Take care to pass data correctly. The domain resolver is still asked for the source
+    /// hostname's registrable domain, to match entity domains (`domain=google.*`).
     pub fn preparsed(
         url: &str,
         hostname: &str,
@@ -241,6 +234,12 @@ impl Request {
     ) -> Request {
         let splitter = memchr::memchr(b':', url.as_bytes()).unwrap_or(0);
         let schema: &str = &url[..splitter];
+        let source_domain = if source_hostname.is_empty() {
+            ""
+        } else {
+            let (start, end) = url_parser::get_host_domain(source_hostname);
+            source_hostname.get(start..end).unwrap_or_default()
+        };
 
         Request::from_detailed_parameters(
             request_type,
@@ -248,11 +247,56 @@ impl Request {
             schema,
             hostname,
             source_hostname,
+            source_domain,
             third_party,
             url.to_string(),
             method.parse::<RequestMethod>().ok(),
         )
     }
+}
+
+/// Hashes of `hostname`, of each domain above it, and of its entity forms, the way network
+/// filters hash their `domain=` values.
+///
+/// `domain` is the registrable domain of `hostname`, as the domain resolver gives it. An entity
+/// form replaces the public suffix with `*`: for `www.google.co.uk` (domain `google.co.uk`), the
+/// hashes are those of `www.google.co.uk`, `google.co.uk`, `co.uk`, `uk`, `www.google.*` and
+/// `google.*`, so `domain=google.*` matches it and its subdomains, while `google.evil.biz` only
+/// yields `google.evil.*` and `evil.*`. IP addresses and hostnames without a public suffix have
+/// no entity forms.
+fn hostname_hashes_from_labels(hostname: &str, domain: &str) -> Option<Vec<utils::Hash>> {
+    if hostname.is_empty() {
+        return None;
+    }
+    let mut hashes = Vec::with_capacity(6);
+    hashes.push(utils::fast_hash(hostname));
+    for (i, c) in hostname.char_indices() {
+        if c == '.' && i + 1 < hostname.len() {
+            hashes.push(utils::fast_hash(&hostname[i + 1..]));
+        }
+    }
+
+    let is_ip = hostname.contains(':')
+        || hostname
+            .rsplit('.')
+            .next()
+            .is_some_and(|label| label.bytes().all(|b| b.is_ascii_digit()));
+    if let Some(domain_start) = hostname.len().checked_sub(domain.len())
+        && !is_ip
+        && hostname.ends_with(domain)
+        && let Some(label_end) = domain.find('.')
+    {
+        let mut entity = String::with_capacity(domain_start + label_end + 2);
+        entity.push_str(&hostname[..domain_start + label_end]);
+        entity.push_str(".*");
+        hashes.push(utils::fast_hash(&entity));
+        for (i, c) in hostname[..domain_start].char_indices() {
+            if c == '.' {
+                hashes.push(utils::fast_hash(&entity[i + 1..]));
+            }
+        }
+    }
+    Some(hashes)
 }
 
 fn calculate_tokens(url_lower_cased: &str) -> Vec<utils::Hash> {

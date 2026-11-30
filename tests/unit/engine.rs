@@ -575,6 +575,80 @@ mod tests {
     }
 
     #[test]
+    fn domain_entity_matches_every_public_suffix() {
+        let engine = Engine::new_with_list_text(
+            [
+                "||spotx.tv^$third-party",
+                "@@||js.spotx.tv/directsdk/$script,domain=bloomberg.*",
+                "||ads.example.net^$domain=~google.*",
+            ]
+            .join("\n"),
+        );
+        let spotx = "https://js.spotx.tv/directsdk/v1/85394.js";
+        let ads = "https://ads.example.net/ad.js";
+
+        for (source, url, blocked) in [
+            ("https://www.bloomberg.com/news", spotx, false),
+            ("https://bloomberg.co.jp/", spotx, false),
+            ("https://www.bloomberg.co.uk/", spotx, false),
+            ("https://bloomberg.evil.biz/", spotx, true),
+            ("https://www.notbloomberg.com/", spotx, true),
+            ("https://www.google.com.br/", ads, false),
+            ("https://google.de/", ads, false),
+            ("https://google.evil.biz/", ads, true),
+            ("https://example.org/", ads, true),
+        ] {
+            let request = Request::new(url, source, "script", "get").unwrap();
+            assert_eq!(
+                engine.check_network_request(&request).should_block(),
+                blocked,
+                "{url} from {source}"
+            );
+
+            // Embedders that resolve the hostnames themselves get the same result.
+            let source_hostname = crate::url_parser::parse_url(source).unwrap();
+            let request = Request::preparsed(
+                url,
+                crate::url_parser::parse_url(url).unwrap().hostname(),
+                source_hostname.hostname(),
+                "script",
+                true,
+                "get",
+            );
+            assert_eq!(
+                engine.check_network_request(&request).should_block(),
+                blocked,
+                "preparsed {url} from {source}"
+            );
+        }
+    }
+
+    #[test]
+    fn generichide_entity() {
+        let engine = Engine::new_with_list_text(
+            [
+                "##div[data-ad]",
+                "@@*$ghide,domain=pinterest.*|~pinterest.evil.*",
+            ]
+            .join("\n"),
+        );
+        for (url, generichide) in [
+            ("https://www.pinterest.com/pin/1", true),
+            ("https://pinterest.co.uk/", true),
+            ("https://pinterest.evil.biz/", false),
+            ("https://example.com/", false),
+        ] {
+            let result = engine.url_cosmetic_resources(url);
+            assert_eq!(result.generichide, generichide, "{url}");
+            assert_eq!(
+                result.hide_selectors.contains("div[data-ad]"),
+                !generichide,
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
     fn important_redirect() {
         let mut filter_set = FilterSet::new(true);
         filter_set.add_filters([

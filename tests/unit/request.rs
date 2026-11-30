@@ -19,6 +19,7 @@ mod tests {
             schema,
             hostname,
             source_hostname,
+            source_domain,
             third_party,
             url.to_string(),
             None,
@@ -44,7 +45,8 @@ mod tests {
             simple_example.source_hostname_hashes,
             Some(vec![
                 utils::fast_hash("example.com"),
-                utils::fast_hash("com")
+                utils::fast_hash("com"),
+                utils::fast_hash("example.*"),
             ]),
         );
 
@@ -139,7 +141,17 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .as_slice(),
-            tokenize(&["subdomain.example.com", "example.com", "com",], &[]).as_slice()
+            tokenize(
+                &[
+                    "subdomain.example.com",
+                    "example.com",
+                    "com",
+                    "subdomain.example.*",
+                    "example.*",
+                ],
+                &[]
+            )
+            .as_slice()
         );
         let tokens = simple_example.get_tokens();
         assert_eq!(
@@ -170,7 +182,8 @@ mod tests {
             parsed.source_hostname_hashes,
             Some(vec![
                 utils::fast_hash("example.com"),
-                utils::fast_hash("com")
+                utils::fast_hash("com"),
+                utils::fast_hash("example.*"),
             ]),
         );
         // assert_eq!(parsed.source_hostname, "example.com");
@@ -182,6 +195,98 @@ mod tests {
             "",
         );
         assert_eq!(bad_url.err(), Some(RequestError::HostnameParseError));
+    }
+
+    fn source_hashes(request: &Request) -> Vec<utils::Hash> {
+        request.source_hostname_hashes.clone().unwrap_or_default()
+    }
+
+    #[test]
+    fn source_hostname_hashes_include_entities() {
+        let hashes = |names: &[&str]| -> Vec<utils::Hash> {
+            names.iter().map(|name| utils::fast_hash(name)).collect()
+        };
+
+        // `Request::new` resolves the source's registrable domain while parsing it.
+        let request = Request::new(
+            "https://cdn.example.net/ad.js",
+            "https://www.google.co.uk/search",
+            "script",
+            "",
+        )
+        .unwrap();
+        assert_eq!(
+            source_hashes(&request),
+            hashes(&[
+                "www.google.co.uk",
+                "google.co.uk",
+                "co.uk",
+                "uk",
+                "www.google.*",
+                "google.*",
+            ])
+        );
+
+        // `Request::preparsed` asks the domain resolver itself.
+        let request = Request::preparsed(
+            "https://cdn.example.net/ad.js",
+            "cdn.example.net",
+            "a.b.google.com",
+            "script",
+            true,
+            "get",
+        );
+        assert_eq!(
+            source_hashes(&request),
+            hashes(&[
+                "a.b.google.com",
+                "b.google.com",
+                "google.com",
+                "com",
+                "a.b.google.*",
+                "b.google.*",
+                "google.*",
+            ])
+        );
+
+        // The entity is built from the registrable domain, so `google.evil.biz` is not `google.*`.
+        let request = Request::preparsed(
+            "https://cdn.example.net/ad.js",
+            "cdn.example.net",
+            "google.evil.biz",
+            "script",
+            true,
+            "get",
+        );
+        assert!(!source_hashes(&request).contains(&utils::fast_hash("google.*")));
+        assert!(source_hashes(&request).contains(&utils::fast_hash("google.evil.*")));
+
+        // IP addresses and single-label hosts have no entity forms.
+        for host in ["127.0.0.1", "[::1]", "localhost"] {
+            let request = Request::preparsed(
+                "https://cdn.example.net/ad.js",
+                "cdn.example.net",
+                host,
+                "script",
+                true,
+                "get",
+            );
+            assert!(
+                !source_hashes(&request).iter().any(|h| hashes(&[
+                    "127.0.*",
+                    "0.0.1.*",
+                    "1.*",
+                    "localhost.*",
+                    "[::1].*"
+                ])
+                .contains(h)),
+                "{host}"
+            );
+            assert_eq!(
+                source_hashes(&request).first(),
+                Some(&utils::fast_hash(host))
+            );
+        }
     }
 
     #[test]
